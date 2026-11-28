@@ -2,11 +2,12 @@ from pydantic import BaseModel
 from typing import Optional
 
 from app.promotions.schemas import FarmPromoOut
+from app.core.photos import Photo
 
 class FarmerFeedCard(BaseModel):
     id: str
     farm_name: str
-    photo_url: Optional[str]
+    photo_url: Photo
     distance_km: float
     matched_categories: list[str]
     # Every farm offers pickup; this says whether it can also deliver to this
@@ -22,7 +23,7 @@ class FarmerFeedResponse(BaseModel):
 class FarmerSpotlightCard(BaseModel):
     id: str
     farm_name: str
-    photo_url: Optional[str]
+    photo_url: Photo
     distance_km: float
     average_rating: Optional[float]
     rating_count: int
@@ -37,7 +38,7 @@ class CertificationOut(BaseModel):
 class FarmerDetailOut(BaseModel):
     id: str
     farm_name: str
-    photo_url: Optional[str]
+    photo_url: Photo
     bio: Optional[str]
     address_city: Optional[str]
     address_state: Optional[str]

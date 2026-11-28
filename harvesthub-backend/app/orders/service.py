@@ -20,6 +20,7 @@ from app.orders.schemas import CreateOrderRequest
 from app.payouts import service as payouts_service
 from app.promotions import service as promotions_service
 from app.ratings import service as ratings_service
+from app.ratings.models import FarmerRating
 from app.ratings.schemas import SubmitRatingRequest
 from app.cart.service import _cart_totals
 from app.notifications.service import Notice, notify, notify_many
@@ -143,46 +144,79 @@ def cancellations_for(db: Session, store_order_ids) -> dict:
     return {c.store_order_id: (c.cancelled_by_role, c.reason) for c in rows}  # latest wins
 
 
-def build_order_out(db: Session, order_id) -> dict:
-    order = db.query(Order).filter(Order.id == order_id).first()
-    store_orders = db.query(StoreOrder).filter(StoreOrder.order_id == order_id).order_by(StoreOrder.created_at).all()
-    payment = db.query(Payment).filter(Payment.order_id == order_id).first()
-    cancellation_by_store_order = cancellations_for(db, [so.id for so in store_orders])
-    # Not paid for yet: the farm's street address is only shared once the
-    # order is placed (2026-11-14), like the farm only sees the customer then.
-    unfinished = checkout_unfinished(order, store_orders, payment)
-    now = datetime.now(timezone.utc)
-    reports = (
-        {r.store_order_id: r for r in db.query(ProblemReport).filter(ProblemReport.store_order_id.in_([so.id for so in store_orders]))}
-        if store_orders
-        else {}
+def _order_rows(db: Session, orders: list) -> dict:
+    """What the customer's order screens show, for many orders at once, in a
+    handful of queries. The Orders list used to make about 10 queries per
+    order, each a round trip from the API to the database, so 23 orders took
+    about 15 seconds (release check, 2026-11-28)."""
+    order_ids = [o.id for o in orders]
+    store_orders = (
+        db.query(StoreOrder).filter(StoreOrder.order_id.in_(order_ids)).order_by(StoreOrder.created_at).all() if order_ids else []
     )
-
+    so_ids = [so.id for so in store_orders]
+    by_order: dict = defaultdict(list)
+    for so in store_orders:
+        by_order[so.order_id].append(so)
+    payments: dict = {}
+    for p in db.query(Payment).filter(Payment.order_id.in_(order_ids)).all() if order_ids else []:
+        payments.setdefault(p.order_id, p)
+    items: dict = defaultdict(list)
+    refunded: dict = {}
+    ratings: dict = {}
+    reports: dict = {}
+    if so_ids:
+        for i in db.query(StoreOrderItem).filter(StoreOrderItem.store_order_id.in_(so_ids)).order_by(StoreOrderItem.product_name).all():
+            items[i.store_order_id].append(i)
+        refunded = dict(
+            db.query(Refund.store_order_id, func.coalesce(func.sum(Refund.amount), 0))
+            .filter(Refund.store_order_id.in_(so_ids), Refund.status == "succeeded")
+            .group_by(Refund.store_order_id)
+            .all()
+        )
+        ratings = {r.store_order_id: r for r in db.query(FarmerRating).filter(FarmerRating.store_order_id.in_(so_ids))}
+        reports = {r.store_order_id: r for r in db.query(ProblemReport).filter(ProblemReport.store_order_id.in_(so_ids))}
     # Live-joined, not a snapshot — unlike price/address (frozen for
     # historical accuracy), a farm's photo has no legal/financial reason to
     # stay pinned to what it was at order time, so this just shows the
     # farm's current photo. Avoids a new snapshot column + migration.
-    photo_by_farmer = dict(
-        db.query(FarmerProfile.id, FarmerProfile.photo_url)
-        .filter(FarmerProfile.id.in_({so.farmer_id for so in store_orders}))
-        .all()
+    photos = (
+        dict(db.query(FarmerProfile.id, FarmerProfile.photo_url).filter(FarmerProfile.id.in_({so.farmer_id for so in store_orders})).all())
+        if store_orders
+        else {}
     )
+    return {
+        "store_orders": by_order,
+        "payments": payments,
+        "cancellations": cancellations_for(db, so_ids),
+        "items": items,
+        "refunded": refunded,
+        "ratings": ratings,
+        "reports": reports,
+        "photos": photos,
+    }
+
+
+def build_order_out(db: Session, order_id) -> dict:
+    order = db.query(Order).filter(Order.id == order_id).first()
+    return _order_out(db, order, _order_rows(db, [order]), datetime.now(timezone.utc))
+
+
+def _order_out(db: Session, order: Order, rows: dict, now: datetime) -> dict:
+    store_orders = rows["store_orders"].get(order.id, [])
+    payment = rows["payments"].get(order.id)
+    cancellation_by_store_order = rows["cancellations"]
+    # Not paid for yet: the farm's street address is only shared once the
+    # order is placed (2026-11-14), like the farm only sees the customer then.
+    unfinished = checkout_unfinished(order, store_orders, payment)
+    reports = rows["reports"]
+    photo_by_farmer = rows["photos"]
 
     store_order_outs = []
     grand_total = 0.0
     for so in store_orders:
-        items = (
-            db.query(StoreOrderItem)
-            .filter(StoreOrderItem.store_order_id == so.id)
-            .order_by(StoreOrderItem.product_name)
-            .all()
-        )
-        refunded = (
-            db.query(func.coalesce(func.sum(Refund.amount), 0))
-            .filter(Refund.store_order_id == so.id, Refund.status == "succeeded")
-            .scalar()
-        )
-        rating = ratings_service.get_rating_for_store_order(db, so.id)
+        items = rows["items"].get(so.id, [])
+        refunded = rows["refunded"].get(so.id, 0)
+        rating = rows["ratings"].get(so.id)
         cancelled_by, cancellation_reason = cancellation_by_store_order.get(so.id, (None, None))
         store_order_outs.append(
             {
@@ -268,7 +302,9 @@ def list_orders(db: Session, customer_id: str, status_filter: str | None, range_
     if range_key in _RANGE_WINDOWS:
         q = q.filter(Order.placed_at >= datetime.now(timezone.utc) - _RANGE_WINDOWS[range_key])
     orders = q.order_by(Order.placed_at.desc()).all()
-    return [build_order_out(db, o.id) for o in orders]
+    rows = _order_rows(db, orders)
+    now = datetime.now(timezone.utc)
+    return [_order_out(db, o, rows, now) for o in orders]
 
 
 def _take_stock(db: Session, store_order: StoreOrder, items: list[dict]) -> None:

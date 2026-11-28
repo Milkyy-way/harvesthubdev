@@ -6,11 +6,13 @@ on the live preview setup. Needs migration 0044. Run after test_statements.py.
    again at the end): running low, then sold out, each told once; a restock
    clears it.
 3. Dashboard: every period adds up, and a month's statement opens.
+4. Customers get resized farm photos; overdue orders and delivery runs on
+   Farm A's Home aren't worded as on time (release check, 2026-11-28).
 """
 import requests
 
 import hh
-from seed import FARMS
+from seed import FARMS, customer_email
 
 r = hh.Report("farmer-home")
 farm = {f["key"]: hh.User(f["email"]) for f in FARMS}
@@ -90,5 +92,31 @@ month = a.get("/farmers/me/dashboard", params={"period": "month"})
 link = a.post(f"/farmers/me/earnings/statements/{month['period']['start']}/link", params={"kind": "month"})
 page = requests.get(ORIGIN + link["path"], timeout=30)
 r.check("the month's statement opens", page.status_code == 200 and "Monthly statement" in page.text, page.status_code)
+
+print("\n== 4. Photos and overdue wording (release check, 2026-11-28)")
+# Customers get Supabase's resized copy of farm and product photos (fix list #37).
+cust = hh.User(customer_email(8))
+url = cust.get(f"/farmers/{farm['C'].id}").get("photo_url") or ""
+if not url:
+    r.note("Farm C has no photo, so the resized-photo checks were skipped")
+else:
+    r.check("a farm's photo goes out as the resized copy", "/storage/v1/render/image/public/farmer-photos/" in url and "resize=contain" in url, url[-120:])
+    img = requests.get(url, timeout=60)
+    r.check("the resized photo loads, under 300 KB",
+            img.status_code == 200 and img.headers.get("Content-Type", "").startswith("image/") and len(img.content) < 300_000,
+            (img.status_code, img.headers.get("Content-Type"), len(img.content)))
+# Overdue things aren't worded as on time (fix list #38).
+attention = a.get("/farmers/me/home")["attention"]
+overdue = hh.q1("select min(released_to_farmer_at) + interval '24 hours' < now() as past from store_orders where farmer_id = %(f)s "
+                "and status in ('pending_payment', 'paid') and fulfillment_method = 'pickup' and released_to_farmer_at <= now() - interval '20 hours'",
+                f=a.id)["past"]
+pack = next((x for x in attention if x["title"].startswith("Pack ")), None)
+if overdue:
+    r.check("orders past the cancel time: 'the customer can cancel now', not a time gone by",
+            pack is not None and "can cancel" in pack["body"] and " now," in pack["body"] and "From " not in pack["body"], pack)
+missed_run = hh.q1("select count(*) as n from delivery_runs where farmer_id = %(f)s and status = 'scheduled' and window_ends_at < now()", f=a.id)["n"]
+if missed_run:
+    r.check("a delivery run that never started is urgent, not 'soon'",
+            any(x["title"].endswith("didn't start") and x["tone"] == "urgent" for x in attention), [x["title"] for x in attention])
 
 r.save()

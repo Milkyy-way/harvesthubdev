@@ -47,6 +47,8 @@ def _day_and_clock(value: datetime, now: datetime) -> str:
         return f"today at {_clock(value)}"
     if local.date() == (today + timedelta(days=1)).date():
         return f"tomorrow at {_clock(value)}"
+    if local.date() == (today - timedelta(days=1)).date():
+        return f"yesterday at {_clock(value)}"
     return f"{local:%a}, {local:%b} {local.day} at {_clock(value)}"
 
 
@@ -149,10 +151,18 @@ def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[di
 
     late = orders["_late_pickups"]
     if late:
-        first = min(_aware(so.released_to_farmer_at) for so in late) + NOT_READY_LIMIT
+        oldest = min(_aware(so.released_to_farmer_at) for so in late)
+        first = oldest + NOT_READY_LIMIT
+        # Past the limit the customer can already cancel: say so, not a time
+        # that has gone by (release check, 2026-11-28).
+        when = (
+            f"From {_day_and_clock(first, now)} the customer can cancel"
+            if first > now
+            else f"The customer can cancel {'it' if len(late) == 1 else 'them'} now"
+        )
         add(
             5, URGENT, f"Pack {len(late)} order{_s(len(late))} now",
-            f"Waiting since yesterday. From {_day_and_clock(first, now)} the customer can cancel, and it counts as your cancellation.",
+            f"Waiting since {_day_and_clock(oldest, now)}. {when}, and it counts as your cancellation.".replace("since today at", "since"),
             "orders", view="to_prepare",
         )
     others = orders["to_prepare"] - len(late)
@@ -175,11 +185,21 @@ def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[di
         )
 
     for run in runs:
-        starts = datetime.fromisoformat(run["starts_at"])
+        starts, ends = datetime.fromisoformat(run["starts_at"]), datetime.fromisoformat(run["ends_at"])
+        stops = f"{run['stop_count']} stop{_s(run['stop_count'])}"
         if run["status"] == "in_progress":
             add(10, INFO, "Delivery run in progress", f"{run['delivered_count']} of {run['stop_count']} stops delivered.", "delivery_run", id=run["id"])
+        elif run["status"] == "scheduled" and ends <= now:
+            # Never started: not "soon" any more (release check, 2026-11-28).
+            add(
+                6, URGENT, f"Delivery {run['label']} didn't start",
+                f"{stops} still waiting, and the delivery window has passed. Open it to start the run or see the stops.",
+                "delivery_run", id=run["id"],
+            )
+        elif run["status"] == "scheduled" and starts <= now:
+            add(8, URGENT, f"Delivery {run['label']}", f"{stops}. The delivery window has started: start the run when you leave.", "delivery_run", id=run["id"])
         elif run["status"] == "scheduled" and starts - now <= timedelta(hours=12):
-            add(18, WARN, f"Delivery {run['label']}", f"{run['stop_count']} stop{_s(run['stop_count'])}. Start the run when you leave.", "delivery_run", id=run["id"])
+            add(18, WARN, f"Delivery {run['label']}", f"{stops}. Start the run when you leave.", "delivery_run", id=run["id"])
 
     ending = orders["_ending_soon"]
     if ending:

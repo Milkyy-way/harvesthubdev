@@ -2,6 +2,7 @@ from datetime import date
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
+from app.core.photos import Photo
 
 
 class DealIn(BaseModel):
@@ -64,7 +65,7 @@ class DealListingOut(BaseModel):
     price: float
     unit: str
     quantity_available: int
-    image_url: Optional[str]
+    image_url: Photo
 
 
 class DealSetupOut(BaseModel):
@@ -79,7 +80,7 @@ class DealOut(BaseModel):
     status: str
     product_id: str
     product_name: str
-    image_url: Optional[str]
+    image_url: Photo
     unit: str
     share_size: float
     share_label: str
@@ -161,7 +162,7 @@ class DealCardOut(BaseModel):
     farm_city: Optional[str]
     farm_state: Optional[str]
     product_name: str
-    image_url: Optional[str]
+    image_url: Photo
     unit: str
     share_label: str
     regular_price: float

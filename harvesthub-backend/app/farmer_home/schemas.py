@@ -3,6 +3,7 @@ from typing import Optional
 from pydantic import BaseModel
 
 from app.deals.schemas import DealOut
+from app.core.photos import Photo
 
 
 # --- Home ----------------------------------------------------------------------------------
@@ -45,7 +46,7 @@ class HomeRunOut(BaseModel):
 class StockItemOut(BaseModel):
     id: str
     name: str
-    image_url: Optional[str]
+    image_url: Photo
     unit: str
     price: float
     quantity: int
@@ -105,7 +106,7 @@ class DashboardProductOut(BaseModel):
     unit: str
     quantity: int
     amount: float
-    image_url: Optional[str]
+    image_url: Photo
 
 
 class PayoutDueOut(BaseModel):

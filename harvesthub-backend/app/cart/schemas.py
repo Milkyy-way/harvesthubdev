@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from typing import Optional
+from app.core.photos import Photo
 
 class CartLineItemOut(BaseModel):
     product_id: str
@@ -19,7 +20,7 @@ class CartLineItemOut(BaseModel):
 class CartFarmGroupOut(BaseModel):
     farmer_id: str
     farm_name: str
-    photo_url: Optional[str]
+    photo_url: Photo
     address_city: Optional[str]
     address_state: Optional[str]
     distance_km: Optional[float] = None

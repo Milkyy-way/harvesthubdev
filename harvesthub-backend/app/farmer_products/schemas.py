@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
+from app.core.photos import Photo
 
 TaxCategory = Literal["raw", "prepared"]  # see app/core/tax.py
 
@@ -45,7 +46,7 @@ class FarmerProductOut(BaseModel):
     stock_level: str = "ok"
     stocked_to: Optional[int] = None
     low_at: int = 1
-    image_url: Optional[str]
+    image_url: Photo
     tax_category: TaxCategory
     keep_cold: bool = False
     is_active: bool

@@ -2,6 +2,7 @@ from pydantic import BaseModel
 
 from app.delivery.schemas import DeliveryProgressOut
 from typing import Literal, Optional
+from app.core.photos import Photo
 
 FulfillmentMethod = Literal["pickup", "delivery"]
 # 'card' covers everything the native Stripe PaymentSheet offers (manually
@@ -66,7 +67,7 @@ class StoreOrderOut(BaseModel):
     id: str
     farmer_id: str
     farm_name: str
-    photo_url: Optional[str]
+    photo_url: Photo
     fulfillment_method: FulfillmentMethod
     pickup_address_street: Optional[str]
     pickup_address_city: Optional[str]
