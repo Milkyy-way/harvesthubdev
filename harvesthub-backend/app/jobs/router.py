@@ -9,6 +9,7 @@ from app.customers import places as customer_places
 from app.customers import service as customers_service
 from app.deals import closing as deals_closing
 from app.delivery import service as delivery_service
+from app.farmer_home import stock as farmer_stock
 from app.farmers import service as farmers_service
 from app.notifications import jobs as notification_jobs
 from app.ops import service as ops_service
@@ -53,4 +54,6 @@ def run_jobs(x_cron_secret: str | None = Header(None), db: Session = Depends(get
         "stripe_fees_saved": ops_service.fill_stripe_fees(db),
         # Every morning: Stripe compared with the database, emailed to us.
         "daily_check_sent": ops_service.daily_check(db),
+        # Farmers: products that just ran low or sold out (0044).
+        "stock_alerts": farmer_stock.check_stock(db),
     }

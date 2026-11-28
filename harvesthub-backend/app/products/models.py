@@ -19,4 +19,8 @@ class Product(Base):
     tax_category = Column(String, nullable=False, default="raw")  # 'raw' | 'prepared' — see app/core/tax.py
     # Left at a pod's drop point, this needs collecting soon (0035).
     keep_cold = Column(Boolean, nullable=False, default=False)
+    # Stock levels (0044, app/farmer_home/stock.py): the quantity the farmer
+    # last set, and the last level they were warned about ('low' | 'out').
+    stocked_to = Column(Integer, nullable=True)
+    stock_alert = Column(String, nullable=True)
     created_at = Column(TIMESTAMP, default=datetime.utcnow)  # powers the Home feed's "just picked" harvest tag

@@ -40,6 +40,11 @@ class FarmerProductOut(BaseModel):
     price: float
     unit: str
     quantity_available: int
+    # 'ok' | 'low' | 'out' (app/farmer_home/stock.py), the farmer's last stock
+    # number, and the quantity at which it counts as running low.
+    stock_level: str = "ok"
+    stocked_to: Optional[int] = None
+    low_at: int = 1
     image_url: Optional[str]
     tax_category: TaxCategory
     keep_cold: bool = False

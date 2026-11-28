@@ -1,3 +1,5 @@
+import type { Deal } from './deals';
+import type { RunSummary } from './delivery';
 // Matches the FastAPI farmer-side schemas:
 // harvesthub-backend/app/farmer_products/schemas.py (Farmer F2) and
 // harvesthub-backend/app/farmer_orders/schemas.py (Farmer F3).
@@ -19,7 +21,13 @@ export interface FarmerProduct {
   tax_category: TaxCategory;
   keep_cold: boolean;
   is_active: boolean;
+  // Running low at 20% of the farmer's last stock number (0044); 'out' at 0.
+  stock_level?: StockLevel;
+  stocked_to?: number | null;
+  low_at?: number;
 }
+
+export type StockLevel = 'ok' | 'low' | 'out';
 
 export interface FarmerProductInput {
   name: string;
@@ -249,4 +257,108 @@ export interface FarmerPromoCodeInput {
   once_per_customer: boolean;
   show_on_farm_page: boolean;
   duration_days: number | null; // 7, 14, 30 or 90; null = no end date
+}
+
+// --- Home feed (GET /farmers/me/home, 2026-11-28) ------------------------------------
+
+export type AttentionTone = 'urgent' | 'warn' | 'info';
+export type AttentionScreen = 'new_product' | 'product' | 'products' | 'orders' | 'delivery_run' | 'deal';
+
+export interface AttentionItem {
+  priority: number;
+  tone: AttentionTone;
+  title: string;
+  body: string;
+  action: { screen: AttentionScreen; params: Record<string, string> };
+}
+
+export interface HomeOrders {
+  to_prepare: number;
+  ready: number;
+  on_the_way: number;
+  missed_recently: number;
+  oldest_waiting_since: string | null;
+  next_pickup_ends_at: string | null;
+}
+
+export interface StockItem {
+  id: string;
+  name: string;
+  image_url: string | null;
+  unit: string;
+  price: number;
+  quantity: number;
+  stocked_to: number | null;
+  low_at: number;
+  level: StockLevel;
+  is_active: boolean;
+  fill: number; // 0..1 of the last stock number
+}
+
+export interface FarmerHome {
+  attention: AttentionItem[];
+  orders: HomeOrders;
+  deliveries: RunSummary[];
+  stock: StockItem[];
+  deals: Deal[];
+}
+
+// --- Dashboard (GET /farmers/me/dashboard, 2026-11-28) -------------------------------
+
+export interface DashboardSummary {
+  earned: number; // after commission, refunds and charges; cash sales included
+  sales: number;
+  delivery_fees: number;
+  commission: number;
+  refunds: number;
+  charges: number;
+  cash_collected: number;
+  from_harvesthub: number; // earned minus the cash already in hand
+  orders: number;
+  items_sold: number;
+  product_count: number;
+}
+
+export interface DashboardBucket {
+  key: string;
+  label: string;
+  amount: number;
+  current: boolean;
+}
+
+export interface DashboardProduct {
+  product_id: string | null;
+  name: string;
+  unit: string;
+  quantity: number;
+  amount: number;
+  image_url: string | null;
+}
+
+export interface PayoutDue {
+  amount: number;
+  date: string;
+  period_start: string;
+  period_end: string;
+  so_far: boolean;
+}
+
+export interface DashboardMoney {
+  next_payout: PayoutDue | null;
+  upcoming: PayoutDue[];
+  being_sent: { amount: number; period_start: string; period_end: string }[];
+  owed: number;
+  last_paid: { amount: number; paid_on: string | null; period_start: string; period_end: string } | null;
+  lifetime_paid_out: number;
+  lifetime_earnings: number;
+}
+
+export interface FarmerDashboard {
+  period: { kind: 'week' | 'month' | 'year' | 'all'; start: string | null; end: string };
+  first_sale_on: string | null;
+  summary: DashboardSummary;
+  previous: { start: string; earned: number } | null;
+  series: DashboardBucket[];
+  products: DashboardProduct[];
+  money: DashboardMoney;
 }

@@ -3,6 +3,7 @@ import { View, Text, FlatList, Pressable, RefreshControl, ActivityIndicator, Ale
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../../contexts/AuthContext';
 import { apiClient } from '../../../lib/apiClient';
+import { takeFarmerOrdersViewRequest } from '../../../lib/ordersTabRequest';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { colors, spacing, radius } from '../../../constants/theme';
 import { HeroShell } from '../../../components/customer/HeroShell';
@@ -52,6 +53,14 @@ export default function FarmerOrders() {
 
   useFocusEffect(
     useCallback(() => {
+      // Sent here from Home ("3 orders to pack"): open that list. Changing the
+      // view runs this again, which loads it.
+      const requested = takeFarmerOrdersViewRequest();
+      if (requested && requested !== view) {
+        setData(null);
+        setView(requested);
+        return;
+      }
       if (approved) load(view);
     }, [approved, load, view])
   );

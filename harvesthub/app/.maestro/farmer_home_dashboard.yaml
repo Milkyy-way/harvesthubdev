@@ -1,0 +1,38 @@
+# The farmer's Home feed and Dashboard tab (2026-11-28): Home shows what needs
+# doing, deliveries, stock and group deals; Dashboard shows the payouts, a
+# month's money and its statement. Pass EMAIL and PASSWORD (Farm A, which has
+# sales from the API suites).
+appId: com.harvesthubmarket.app
+---
+- runFlow:
+    file: subflows/login.yaml
+- extendedWaitUntil:
+    visible: "Needs you now"
+    timeout: 30000
+- assertVisible: "Deliveries"
+- scrollUntilVisible:
+    element: "Your stock"
+    direction: DOWN
+- assertVisible: "All products"
+- scrollUntilVisible:
+    element: "Group deals"
+    direction: DOWN
+- takeScreenshot: farmer_home
+- tapOn: "Dashboard"
+- extendedWaitUntil:
+    visible: "Your payouts"
+    timeout: 30000
+- assertVisible: "Next payout"
+- assertVisible: "Last paid"
+- assertVisible: "You earned .* this week"
+- tapOn: "Month"
+- extendedWaitUntil:
+    visible: "You earned .* in .*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Where the money went"
+    direction: DOWN
+- scrollUntilVisible:
+    element: "Statement for .*"
+    direction: DOWN
+- takeScreenshot: farmer_dashboard

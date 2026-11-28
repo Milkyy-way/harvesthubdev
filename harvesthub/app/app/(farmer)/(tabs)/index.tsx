@@ -8,44 +8,43 @@ import { apiClient } from '../../../lib/apiClient';
 import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { HeroShell } from '../../../components/customer/HeroShell';
 import { VerificationStatusCard } from '../../../components/farmer/VerificationStatusCard';
-import { StorePhotoCard } from '../../../components/farmer/StorePhotoCard';
-import { EarningsCard } from '../../../components/farmer/EarningsCard';
-import { DeliveriesCard } from '../../../components/farmer/DeliveriesCard';
-import type { FarmerEarnings } from '../../../types/farmer';
-import type { RunsResponse } from '../../../types/delivery';
+import { Section } from '../../../components/Section';
+import { AttentionList } from '../../../components/farmer/home/AttentionList';
+import { DeliveryStrip } from '../../../components/farmer/home/DeliveryStrip';
+import { StockRail } from '../../../components/farmer/home/StockRail';
+import { DealsList } from '../../../components/farmer/home/DealsList';
+import { requestFarmerOrdersView } from '../../../lib/ordersTabRequest';
+import type { AttentionItem, FarmerHome as FarmerHomeFeed, FarmerOrderView } from '../../../types/farmer';
 
 export default function FarmerHome() {
   const { profile, farmerProfile, farmerVerification, refreshProfile } = useAuth();
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
-  const [earnings, setEarnings] = useState<FarmerEarnings | null>(null);
-  const [runs, setRuns] = useState<RunsResponse | null>(null);
-  const [productCount, setProductCount] = useState<number | null>(null);
+  // Home is a live feed of the farm (2026-11-28): what needs doing, deliveries,
+  // stock, group deals. Money moved to the Dashboard tab.
+  const [home, setHome] = useState<FarmerHomeFeed | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const firstName = profile?.full_name?.trim().split(' ')[0];
   const farmName = farmerProfile?.farm_name ?? 'your farm';
   const status = profile?.status;
   const approved = status === 'active';
 
-  const loadEarnings = useCallback(async () => {
+  const loadHome = useCallback(async () => {
     try {
-      const [earningsRes, runsRes, productsRes] = await Promise.all([
-        apiClient.get<FarmerEarnings>('/farmers/me/earnings'),
-        apiClient.get<RunsResponse>('/farmers/me/delivery/runs'),
-        apiClient.get<unknown[]>('/farmers/me/products'),
-      ]);
-      setEarnings(earningsRes.data);
-      setRuns(runsRes.data);
-      setProductCount(productsRes.data.length);
+      const res = await apiClient.get<FarmerHomeFeed>('/farmers/me/home');
+      setHome(res.data);
+      setLoadError(null);
     } catch (err) {
-      console.warn('Could not load earnings or deliveries:', err);
+      console.warn('Could not load the farm feed:', err);
+      setLoadError("Couldn't load your farm's news. Pull down to try again.");
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      if (approved) loadEarnings();
-    }, [approved, loadEarnings])
+      if (approved) loadHome();
+    }, [approved, loadHome])
   );
 
   // Pull-to-refresh and "Check status" both re-read the profile — an
@@ -54,11 +53,49 @@ export default function FarmerHome() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshProfile(), approved ? loadEarnings() : Promise.resolve()]);
+      await Promise.all([refreshProfile(), approved ? loadHome() : Promise.resolve()]);
     } finally {
       setRefreshing(false);
     }
   };
+
+  const openProduct = (id: string) => router.push({ pathname: '/(farmer)/product/[id]', params: { id } });
+
+  const openAttention = (item: AttentionItem) => {
+    const params = item.action.params;
+    switch (item.action.screen) {
+      case 'new_product':
+        openProduct('new');
+        break;
+      case 'product':
+        openProduct(params.id);
+        break;
+      case 'products':
+        router.push('/(farmer)/(tabs)/products');
+        break;
+      case 'orders':
+        if (params.view) requestFarmerOrdersView(params.view as FarmerOrderView);
+        router.push('/(farmer)/(tabs)/orders');
+        break;
+      case 'delivery_run':
+        router.push({ pathname: '/(farmer)/delivery-run/[id]', params: { id: params.id } });
+        break;
+      case 'deal':
+        router.push({ pathname: '/(farmer)/deals/[id]', params: { id: params.id } });
+        break;
+    }
+  };
+
+  // One line under the greeting: the farm's pulse right now.
+  const pulse = home
+    ? [
+        home.orders.to_prepare ? `${home.orders.to_prepare} to pack` : null,
+        home.orders.ready ? `${home.orders.ready} waiting for pickup` : null,
+        home.orders.on_the_way ? `${home.orders.on_the_way} out for delivery` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <ScrollView
@@ -68,12 +105,12 @@ export default function FarmerHome() {
     >
       <HeroShell
         headline={firstName ? `Hi, ${firstName}` : 'Welcome'}
-        subheadline={approved ? `${farmName} is open for business on HarvestHub.` : `Your ${farmName} application`}
+        subheadline={approved ? pulse || `${farmName} is open for business on HarvestHub.` : `Your ${farmName} application`}
       />
 
       <View style={styles.body}>
         {/* Once approved, the application status lives on the Account tab;
-            Home leads with earnings instead. */}
+            Home is the farm's live feed instead. */}
         {!approved ? (
           <VerificationStatusCard
             status={status}
@@ -98,22 +135,54 @@ export default function FarmerHome() {
           </>
         ) : null}
 
-        {approved ? (
+        {approved && !home ? (
+          loadError ? (
+            <Text style={styles.errorText}>{loadError}</Text>
+          ) : (
+            <ActivityIndicator style={styles.loading} color={colors.primary} />
+          )
+        ) : null}
+
+        {approved && home ? (
           <>
-            {/* A new farm's first job: customers can't buy anything until it lists something. */}
-            {productCount === 0 ? (
-              <Pressable style={styles.firstProduct} onPress={() => router.push({ pathname: '/(farmer)/product/[id]', params: { id: 'new' } })}>
-                <MaterialIcons name="add-circle-outline" size={28} color={colors.primary} />
-                <View style={styles.firstProductText}>
-                  <Text style={styles.firstProductTitle}>Add your first product</Text>
-                  <Text style={styles.firstProductBody}>Customers can see your farm once it has something to sell.</Text>
-                </View>
-                <MaterialIcons name="chevron-right" size={22} color={colors.primary} />
-              </Pressable>
-            ) : null}
-            <EarningsCard earnings={earnings} onPress={() => router.push('/(farmer)/earnings')} />
-            <DeliveriesCard runs={runs} onPress={() => router.push('/(farmer)/deliveries')} />
-            <StorePhotoCard />
+            {/* Most urgent first: the server sorts it (orders about to become
+                cancellable, sold-out products, today's delivery, deals closing).
+                A new farm's first item is "Add your first product". */}
+            <Section title="Needs you now" style={styles.firstSection}>
+              <AttentionList items={home.attention} onOpen={openAttention} />
+            </Section>
+
+            <Section title="Deliveries" actionLabel="See all" onAction={() => router.push('/(farmer)/deliveries')}>
+              <DeliveryStrip
+                runs={home.deliveries}
+                onOpenRun={(run) => router.push({ pathname: '/(farmer)/delivery-run/[id]', params: { id: run.id } })}
+                onOpenAll={() => router.push('/(farmer)/deliveries')}
+              />
+            </Section>
+
+            <Section
+              title="Your stock"
+              caption="Lowest first. We'll tell you when something runs low or sells out. Tap one to change how many you have."
+              actionLabel="All products"
+              onAction={() => router.push('/(farmer)/(tabs)/products')}
+            >
+              <StockRail items={home.stock} onOpen={(item) => openProduct(item.id)} onAdd={() => openProduct('new')} />
+            </Section>
+
+            <Section title="Group deals" actionLabel={home.deals.length ? 'See all' : undefined} onAction={() => router.push('/(farmer)/deals')}>
+              {home.deals.length ? (
+                <DealsList deals={home.deals} onOpen={(deal) => router.push({ pathname: '/(farmer)/deals/[id]', params: { id: deal.id } })} />
+              ) : (
+                <Pressable style={styles.startDeal} onPress={() => router.push('/(farmer)/deals')} accessibilityRole="button">
+                  <MaterialIcons name="groups" size={22} color={colors.primary} />
+                  <View style={styles.flex1}>
+                    <Text style={styles.startDealTitle}>Start a group deal</Text>
+                    <Text style={styles.startDealBody}>Sell more at once: a discount that unlocks when enough households join.</Text>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={22} color={colors.primary} />
+                </Pressable>
+              )}
+            </Section>
           </>
         ) : null}
       </View>
@@ -140,18 +209,20 @@ function Step({
 }
 
 const styles = StyleSheet.create({
-  firstProduct: {
+  flex1: { flex: 1 },
+  firstSection: { marginTop: 0 },
+  loading: { marginTop: spacing.xl },
+  errorText: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginTop: spacing.xl },
+  startDeal: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     padding: spacing.md,
-    marginBottom: spacing.md,
     borderRadius: radius.lg,
     backgroundColor: colors.tint,
   },
-  firstProductText: { flex: 1 },
-  firstProductTitle: { fontFamily: fonts.headline, fontSize: 17, color: colors.primaryDark },
-  firstProductBody: { fontSize: 13, lineHeight: 18, color: colors.text, marginTop: 2 },
+  startDealTitle: { fontFamily: fonts.headline, fontSize: 17, color: colors.primaryDark },
+  startDealBody: { fontSize: 13, lineHeight: 18, color: colors.text, marginTop: 2 },
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: spacing.xl },
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg },

@@ -8,6 +8,7 @@ from app.categories.models import Category
 from app.products.models import Product
 from app.cart.models import CartItem
 from app.deals.service import has_open_deal
+from app.farmer_home import stock
 from app.farmer_products.schemas import FarmerProductCreate, FarmerProductUpdate
 
 
@@ -25,6 +26,8 @@ def _out(product: Product, category: Category) -> dict:
         "tax_category": product.tax_category,
         "keep_cold": bool(product.keep_cold),
         "is_active": product.is_active,
+        # Running low / sold out, by the farmer's own last stock number (0044).
+        **stock.describe(product),
     }
 
 
@@ -86,6 +89,7 @@ def create_product(db: Session, farmer_id, payload: FarmerProductCreate) -> dict
         price=round(payload.price, 2),
         unit=payload.unit.strip(),
         quantity_available=payload.quantity_available,
+        stocked_to=payload.quantity_available,
         tax_category=payload.tax_category,
         keep_cold=payload.keep_cold,
         is_active=payload.is_active,
@@ -113,8 +117,11 @@ def update_product(db: Session, farmer_id, product_id: str, payload: FarmerProdu
         product.price = round(data["price"], 2)
     if data.get("unit") is not None:
         product.unit = data["unit"].strip()
-    if data.get("quantity_available") is not None:
-        product.quantity_available = data["quantity_available"]
+    # A changed stock number is the farmer restocking (or correcting): the
+    # new full level. The editor sends the number on every save, so an
+    # unchanged one (a price edit) leaves the level alone.
+    if data.get("quantity_available") is not None and data["quantity_available"] != product.quantity_available:
+        stock.restocked(product, data["quantity_available"])
     if data.get("tax_category") is not None:
         product.tax_category = data["tax_category"]
     if data.get("keep_cold") is not None:

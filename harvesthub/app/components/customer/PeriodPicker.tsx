@@ -3,30 +3,29 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { canGoBack, canGoForward, periodTitle, stepPeriod, switchKind, type Period, type PeriodKind } from '../../lib/period';
 
-const KINDS: { key: PeriodKind; label: string }[] = [
-  { key: 'month', label: 'Month' },
-  { key: 'year', label: 'Year' },
-  { key: 'all', label: 'All time' },
-];
+const LABELS: Record<PeriodKind, string> = { week: 'Week', month: 'Month', year: 'Year', all: 'All time' };
 
 type Props = {
   value: Period;
   onChange: (next: Period) => void;
   /** The customer's first order day ('YYYY-MM-DD'): the arrows stop there. */
   firstOrderOn: string | null;
+  /** Which choices to offer; the farmer Dashboard adds Week (its pay week). */
+  kinds?: PeriodKind[];
 };
 
 // The Dashboard's date control: Month / Year / All time, then arrows to step
 // through calendar months or years ("‹ November 2026 ›"). Replaces the row of
 // rolling-window chips (fix requested 2026-11-14).
-export function PeriodPicker({ value, onChange, firstOrderOn }: Props) {
+export function PeriodPicker({ value, onChange, firstOrderOn, kinds = ['month', 'year', 'all'] }: Props) {
   const back = canGoBack(value, firstOrderOn);
   const forward = canGoForward(value);
 
   return (
     <View style={styles.wrap}>
       <View style={styles.segments} accessibilityRole="tablist">
-        {KINDS.map((k) => {
+        {kinds.map((key) => {
+          const k = { key, label: LABELS[key] };
           const active = k.key === value.kind;
           return (
             <Pressable

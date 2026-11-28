@@ -192,8 +192,14 @@ def customer_cancel(r):
         r.check("cancelling, Stripe: the refund went through", stripe.Refund.retrieve(refund["stripe_refund_id"]).status in ("succeeded", "pending"))
 
 
+def farmer_home_dashboard(r):
+    # 2026-11-28: Home as the farm's live feed, and the Dashboard tab.
+    r.check("Home and Dashboard, screens: the farm's feed, then payouts, a month and its statement",
+            maestro("farmer_home_dashboard.yaml", EMAIL=FARMS[0]["email"], PASSWORD=hh.PASSWORD))
+
+
 JOURNEYS = [customer_promo_order, customer_signup, farmer_signup_application, farmer_product_promo,
-            farmer_mark_ready, customer_pickup_rate, customer_cancel]
+            farmer_mark_ready, customer_pickup_rate, customer_cancel, farmer_home_dashboard]
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]

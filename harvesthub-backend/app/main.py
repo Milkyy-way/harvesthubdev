@@ -13,6 +13,7 @@ from app.webhooks.router import router as webhooks_router
 from app.farmer_products.router import router as farmer_products_router
 from app.farmer_orders.router import router as farmer_orders_router
 from app.farmer_earnings.router import public_router as farmer_statements_router
+from app.farmer_home.router import router as farmer_home_router
 from app.farmer_earnings.router import router as farmer_earnings_router
 from app.farmer_ratings.router import router as farmer_ratings_router
 from app.promotions.router import router as farmer_promo_codes_router
@@ -56,6 +57,7 @@ app.include_router(webhooks_router, prefix="/api/v1")
 app.include_router(farmer_products_router, prefix="/api/v1")
 app.include_router(farmer_orders_router, prefix="/api/v1")
 app.include_router(farmer_earnings_router, prefix="/api/v1")
+app.include_router(farmer_home_router, prefix="/api/v1")
 app.include_router(farmer_ratings_router, prefix="/api/v1")
 app.include_router(farmer_promo_codes_router, prefix="/api/v1")
 app.include_router(membership_router, prefix="/api/v1")

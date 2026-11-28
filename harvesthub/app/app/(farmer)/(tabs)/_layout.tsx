@@ -4,9 +4,10 @@ import { IconSymbol } from '../../../components/ui/icon-symbol';
 import { useAuth } from '../../../contexts/AuthContext';
 import { colors } from '../../../constants/theme';
 
-// Same tab structure/styling as the customer app. Products and Orders stay
-// visible before approval but show a lock icon (and a locked screen) until
-// profiles.status is 'active' — Home and Account are always open.
+// Same tab structure/styling as the customer app. Dashboard (the money,
+// 2026-11-28), Products and Orders stay visible before approval but show a
+// lock icon (and a locked screen) until profiles.status is 'active' — Home
+// and Account are always open.
 export default function FarmerTabsLayout() {
   const { profile } = useAuth();
   const approved = profile?.status === 'active';
@@ -25,6 +26,13 @@ export default function FarmerTabsLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, size }) => <IconSymbol name="house.fill" color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="dashboard"
+        options={{
+          title: 'Dashboard',
+          tabBarIcon: ({ color, size }) => <IconSymbol name={approved ? 'chart.bar.fill' : 'lock.fill'} color={color} size={size} />,
         }}
       />
       <Tabs.Screen

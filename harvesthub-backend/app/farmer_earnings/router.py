@@ -34,10 +34,15 @@ def read_order_statement(store_order_id: str, db: Session = Depends(get_db), far
 
 
 @router.post("/statements/{period_start}/link", response_model=StatementLinkOut)
-def make_statement_link(period_start: str, db: Session = Depends(get_db), farmer=Depends(get_current_farmer)):
+def make_statement_link(
+    period_start: str,
+    kind: str = Query("week"),  # week (the pay week), month or year (2026-11-28)
+    db: Session = Depends(get_db),
+    farmer=Depends(get_current_farmer),
+):
     # A 30-minute link the app opens in the browser (which can't send the
     # app's sign-in): print or save as PDF, or download the spreadsheet.
-    return statements.statement_link(db, farmer.id, period_start)
+    return statements.statement_link(db, farmer.id, period_start, kind)
 
 
 # The weekly statement itself, at the API's root (not /api/v1), by signed link.
@@ -46,20 +51,20 @@ public_router = APIRouter(prefix="/statements", include_in_schema=False)
 
 @public_router.get("/{token}", response_class=HTMLResponse)
 def weekly_statement_page(token: str, db: Session = Depends(get_db)):
-    farmer_id, start = statements.read_token(token)
-    page = statements.statement_html(statements.weekly_statement(db, farmer_id, start), token)
+    farmer_id, start, kind = statements.read_token(token)
+    page = statements.statement_html(statements.period_statement(db, farmer_id, start, kind), token)
     return HTMLResponse(page, headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"})
 
 
 @public_router.get("/{token}/csv")
 def weekly_statement_csv(token: str, db: Session = Depends(get_db)):
-    farmer_id, start = statements.read_token(token)
-    body = statements.statement_csv(statements.weekly_statement(db, farmer_id, start))
+    farmer_id, start, kind = statements.read_token(token)
+    body = statements.statement_csv(statements.period_statement(db, farmer_id, start, kind))
     return Response(
         body,
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="harvesthub-statement-{start.isoformat()}.csv"',
+            "Content-Disposition": f'attachment; filename="harvesthub-statement-{kind}-{start.isoformat()}.csv"',
             "Cache-Control": "private, no-store",
         },
     )

@@ -11,9 +11,6 @@ import { HeroShell } from '../../../components/customer/HeroShell';
 import { LockedTabNotice, TabNotice } from '../../../components/farmer/TabNotice';
 import type { FarmerProduct } from '../../../types/farmer';
 
-// Mirrors the customer app's ProductCard LOW_STOCK_THRESHOLD.
-const LOW_STOCK_THRESHOLD = 11;
-
 // The farmer's own products (Farmer F2) — visible ones first, hidden ones
 // after. Locked until the farmer is approved (the backend refuses too).
 export default function FarmerProducts() {
@@ -115,8 +112,11 @@ export default function FarmerProducts() {
 }
 
 function ProductRow({ product, onPress }: { product: FarmerProduct; onPress: () => void }) {
-  const outOfStock = product.quantity_available === 0;
-  const lowStock = !outOfStock && product.quantity_available < LOW_STOCK_THRESHOLD;
+  // The server's level (2026-11-28): running low at 20% of the farmer's last
+  // stock number, the same as Home and the stock alerts.
+  const level = product.stock_level ?? (product.quantity_available === 0 ? 'out' : 'ok');
+  const outOfStock = level === 'out';
+  const lowStock = level === 'low';
   return (
     <Pressable style={({ pressed }) => [styles.row, pressed && styles.pressed, !product.is_active && styles.rowHidden]} onPress={onPress}>
       {product.image_url ? (
@@ -137,9 +137,13 @@ function ProductRow({ product, onPress }: { product: FarmerProduct; onPress: () 
         <View style={styles.badges}>
           {!product.is_active ? <Badge label="Hidden" color={colors.textMuted} /> : null}
           {outOfStock ? (
-            <Badge label="Out of stock" color={colors.danger} />
+            <Badge label="Sold out" color={colors.danger} />
           ) : (
-            <Badge label={`${product.quantity_available} in stock`} color={lowStock ? colors.accent : colors.primary} />
+            <Badge
+              label={lowStock ? `Running low · ${product.quantity_available} left` : `${product.quantity_available} in stock`}
+              color={lowStock ? colors.accent : colors.primary}
+              textColor={lowStock ? colors.primaryDark : undefined}
+            />
           )}
         </View>
       </View>
@@ -148,10 +152,10 @@ function ProductRow({ product, onPress }: { product: FarmerProduct; onPress: () 
   );
 }
 
-function Badge({ label, color }: { label: string; color: string }) {
+function Badge({ label, color, textColor }: { label: string; color: string; textColor?: string }) {
   return (
-    <View style={[styles.badge, { backgroundColor: `${color}1A` }]}>
-      <Text style={[styles.badgeText, { color }]}>{label}</Text>
+    <View style={[styles.badge, { backgroundColor: `${color}${textColor ? '33' : '1A'}` }]}>
+      <Text style={[styles.badgeText, { color: textColor ?? color }]}>{label}</Text>
     </View>
   );
 }

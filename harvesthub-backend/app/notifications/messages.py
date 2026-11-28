@@ -1029,6 +1029,45 @@ def payout_sent(ctx: dict) -> Message:
     )
 
 
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _stock_url(items: list[dict]) -> str:
+    return f"/(farmer)/product/{items[0]['product_id']}" if len(items) == 1 else "/(farmer)/(tabs)"
+
+
+def stock_low(ctx: dict) -> Message:
+    """ctx: items [{name, quantity, unit, level, product_id}], all running low (app/farmer_home/stock.py)."""
+    items = ctx["items"]
+    listed = _names([f"{i['name']} ({i['quantity']} left)" for i in items])
+    title = f"Running low: {items[0]['name']}" if len(items) == 1 else f"{len(items)} products running low"
+    return Message(
+        title=title,
+        body=f"{listed}. Restock in the app so customers can keep ordering.",
+        channels=(PUSH,),
+        url=_stock_url(items),
+    )
+
+
+def stock_out(ctx: dict) -> Message:
+    """ctx: as stock_low; at least one item sold out."""
+    items = ctx["items"]
+    out = [i["name"] for i in items if i["level"] == "out"]
+    low = [f"{i['name']} ({i['quantity']} left)" for i in items if i["level"] != "out"]
+    title = f"Sold out: {out[0]}" if len(out) == 1 else f"{len(out)} products sold out"
+    body = f"{_names(out)} {'is' if len(out) == 1 else 'are'} sold out, so customers can't order {'it' if len(out) == 1 else 'them'}."
+    if low:
+        body += f" Running low: {_names(low)}."
+    return Message(
+        title=title,
+        body=f"{body} Add more in the app when you have it.",
+        channels=(PUSH, EMAIL),
+        url=_stock_url(items),
+        email_paragraphs=[body, "Open the HarvestHub app, tap the product and type how many you have. It goes back on sale at once."],
+    )
+
+
 BUILDERS = {
     "order_placed": order_placed,
     "order_ready": order_ready,
@@ -1090,6 +1129,8 @@ BUILDERS = {
     "farmer_approved": farmer_approved,
     "farmer_rejected": farmer_rejected,
     "payout_sent": payout_sent,
+    "stock_low": stock_low,
+    "stock_out": stock_out,
 }
 
 

@@ -22,7 +22,7 @@ import html
 import io
 import time
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -384,58 +384,81 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def statement_token(farmer_id, period_start: date, now: float | None = None) -> str:
+PERIOD_KINDS = ("week", "month", "year")
+
+
+def statement_token(farmer_id, period_start: date, now: float | None = None, kind: str = "week") -> str:
     expires = int((time.time() if now is None else now) + LINK_LIFETIME)
-    body = f"{farmer_id}|{period_start.isoformat()}|{expires}".encode()
+    body = f"{farmer_id}|{period_start.isoformat()}|{expires}|{kind}".encode()
     sig = hmac.new(_link_key(), body, hashlib.sha256).digest()[:18]
     return f"{_b64(body)}.{_b64(sig)}"
 
 
-def read_token(token: str) -> tuple[str, date]:
+def read_token(token: str) -> tuple[str, date, str]:
+    """The farmer, the period's first day and its kind (week, month or year)."""
     gone = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This statement link has expired. Open it again from the app.")
     try:
         body_b64, sig_b64 = token.split(".", 1)
         body = _unb64(body_b64)
         if not hmac.compare_digest(hmac.new(_link_key(), body, hashlib.sha256).digest()[:18], _unb64(sig_b64)):
             raise gone
-        farmer_id, start, expires = body.decode().split("|")
-        if int(expires) < time.time():
+        farmer_id, start, expires, *rest = body.decode().split("|")
+        kind = rest[0] if rest else "week"
+        if int(expires) < time.time() or kind not in PERIOD_KINDS:
             raise gone
-        return farmer_id, date.fromisoformat(start)
+        return farmer_id, date.fromisoformat(start), kind
     except HTTPException:
         raise
     except Exception:
         raise gone
 
 
-def statement_link(db: Session, farmer_id, period_start: str) -> dict:
+def period_bounds(kind: str, start: date) -> tuple[date, date]:
+    """A period's first and last day. A week is the Saturday-to-Friday pay week."""
+    if kind == "week":
+        return start, start + timedelta(days=6)
+    if kind == "month":
+        nxt = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+        return start, nxt - timedelta(days=1)
+    if kind == "year":
+        return start, date(start.year, 12, 31)
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a week, a month or a year.")
+
+
+def _local_midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=LOCAL_TZ).astimezone(timezone.utc)
+
+
+def period_entries(db: Session, farmer_id, kind: str, start: date):
+    """A period's ledger entries. A week is its pay week (so it matches the
+    payout); a month or a year is by the day each entry was made, Eastern time."""
+    q = db.query(LedgerEntry).filter(LedgerEntry.farmer_id == farmer_id)
+    if kind == "week":
+        return q.filter(LedgerEntry.pay_period_start == start)
+    first, last = period_bounds(kind, start)
+    return q.filter(LedgerEntry.created_at >= _local_midnight(first), LedgerEntry.created_at < _local_midnight(last + timedelta(days=1)))
+
+
+def statement_link(db: Session, farmer_id, period_start: str, kind: str = "week") -> dict:
     try:
         start = date.fromisoformat(period_start)
     except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bad week.")
-    has_week = (
-        db.query(LedgerEntry.id).filter(LedgerEntry.farmer_id == farmer_id, LedgerEntry.pay_period_start == start).first()
-        or db.query(Payout.id).filter(Payout.farmer_id == farmer_id, Payout.pay_period_start == start).first()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bad date.")
+    if kind not in PERIOD_KINDS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a week, a month or a year.")
+    has_any = period_entries(db, farmer_id, kind, start).with_entities(LedgerEntry.id).first() or (
+        kind == "week" and db.query(Payout.id).filter(Payout.farmer_id == farmer_id, Payout.pay_period_start == start).first()
     )
-    if not has_week:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing in that week yet.")
-    return {"path": f"/statements/{statement_token(farmer_id, start)}", "expires_in": LINK_LIFETIME}
+    if not has_any:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Nothing in that {kind} yet.")
+    return {"path": f"/statements/{statement_token(farmer_id, start, kind=kind)}", "expires_in": LINK_LIFETIME}
 
 
-def weekly_statement(db: Session, farmer_id: str, period_start: date) -> dict:
-    farm = db.get(FarmerProfile, farmer_id)
-    entries = (
-        db.query(LedgerEntry)
-        .filter(LedgerEntry.farmer_id == farmer_id, LedgerEntry.pay_period_start == period_start)
-        .order_by(LedgerEntry.created_at)
-        .all()
-    )
-    payout = db.query(Payout).filter(Payout.farmer_id == farmer_id, Payout.pay_period_start == period_start).first()
-    if not entries and payout is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing in that week.")
-    period_end = payout.pay_period_end if payout else entries[0].pay_period_end
+def statement_rows(db: Session, entries: list) -> list[dict]:
+    """One row per ledger entry: what it did to sales, delivery fees,
+    commission, cash, charges and the net. The statements and the Dashboard
+    both add these up."""
     context = _orders_context(db, {e.store_order_id for e in entries})
-
     rows = []
     for e in entries:
         ctx = context.get(e.store_order_id)
@@ -459,18 +482,62 @@ def weekly_statement(db: Session, farmer_id: str, period_start: date) -> dict:
                 "charges": _minus(e.fee_amount),
                 "net": _money(e.net_amount),
                 "tax": _money(so.tax) if so is not None and e.entry_type == "order" else 0.0,
+                "store_order_id": str(e.store_order_id),
             }
         )
+    return rows
+
+
+def statement_totals(rows: list[dict], carried_in: float = 0.0) -> dict:
+    """The summary shows refunds on their own line (fix list 30): sales and
+    commission come from the sales alone, and "Refunds (your share)" is what
+    refunds took off the farm's sales less the commission given back. The
+    spreadsheet's Totals row stays the plain sum of each column."""
 
     def total(key, kind=None):
         return round(sum(r[key] for r in rows if kind is None or r["type"] == kind), 2)
 
-    carried_in = _money(payout.carried_in_total) if payout else 0.0
-    # The summary shows refunds on their own line (fix list 30): sales and
-    # commission come from the sales alone, and "Refunds (your share)" is what
-    # refunds took off the farm's sales less the commission given back. The
-    # spreadsheet's Totals row stays the plain sum of each column.
     return {
+        "sales": total("sales", "Sale"),
+        "delivery_fee": total("delivery_fee"),
+        "commission": total("commission", "Sale"),
+        "refunds": round(total("sales", "Refund") + total("delivery_fee", "Refund") + total("commission", "Refund"), 2),
+        "cash_collected": total("cash_collected"),
+        "charges": total("charges"),
+        "tax": total("tax"),
+        "carried_in": carried_in,
+        "net": round(total("net") + carried_in, 2),
+        "columns": {k: total(k) for k in ("sales", "delivery_fee", "commission", "cash_collected", "charges", "net", "tax")},
+    }
+
+
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+
+def period_statement(db: Session, farmer_id: str, period_start: date, kind: str = "week") -> dict:
+    """A week's statement (with its payout), or a month's or a year's."""
+    farm = db.get(FarmerProfile, farmer_id)
+    entries = period_entries(db, farmer_id, kind, period_start).order_by(LedgerEntry.created_at).all()
+    payout = (
+        db.query(Payout).filter(Payout.farmer_id == farmer_id, Payout.pay_period_start == period_start).first() if kind == "week" else None
+    )
+    if not entries and payout is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Nothing in that {kind}.")
+    if kind == "week":
+        period_end = payout.pay_period_end if payout else entries[0].pay_period_end
+        label = _period_label(period_start, period_end)
+        title, period_line = "Weekly statement", f"Week of {label} (Saturday to Friday)"
+        payout_state = _payout_state(payout)
+    else:
+        period_end = period_bounds(kind, period_start)[1]
+        label = f"{_MONTHS[period_start.month - 1]} {period_start.year}" if kind == "month" else str(period_start.year)
+        title, period_line = ("Monthly statement" if kind == "month" else "Yearly statement"), label
+        payout_state = {"status": "period", "label": "Paid out weekly, the Friday after each week ends", "paid_on": None}
+    rows = statement_rows(db, entries)
+    return {
+        "kind": kind,
+        "title": title,
+        "period_line": period_line,
         "farm_name": farm.farm_name if farm else "",
         "farm_address": ", ".join(
             p for p in [farm.address_street, farm.address_city, " ".join(x for x in [farm.address_state, farm.address_zip] if x)] if p
@@ -479,23 +546,16 @@ def weekly_statement(db: Session, farmer_id: str, period_start: date) -> dict:
         else "",
         "period_start": period_start,
         "period_end": period_end,
-        "period_label": _period_label(period_start, period_end),
-        "payout": _payout_state(payout),
+        "period_label": label,
+        "payout": payout_state,
         "rows": rows,
-        "totals": {
-            "sales": total("sales", "Sale"),
-            "delivery_fee": total("delivery_fee"),
-            "commission": total("commission", "Sale"),
-            "refunds": round(total("sales", "Refund") + total("delivery_fee", "Refund") + total("commission", "Refund"), 2),
-            "cash_collected": total("cash_collected"),
-            "charges": total("charges"),
-            "tax": total("tax"),
-            "carried_in": carried_in,
-            "net": round(total("net") + carried_in, 2),
-            "columns": {k: total(k) for k in ("sales", "delivery_fee", "commission", "cash_collected", "charges", "net", "tax")},
-        },
+        "totals": statement_totals(rows, _money(payout.carried_in_total) if payout else 0.0),
         "generated_at": datetime.now(LOCAL_TZ).strftime("%b %d, %Y %I:%M %p").replace(" 0", " "),
     }
+
+
+def weekly_statement(db: Session, farmer_id: str, period_start: date) -> dict:
+    return period_statement(db, farmer_id, period_start, "week")
 
 
 _CSV_COLUMNS = [
@@ -530,7 +590,7 @@ def statement_csv(s: dict) -> str:
                 f"{c['cash_collected']:.2f}", f"{c['charges']:.2f}", f"{c['net']:.2f}", f"{c['tax']:.2f}"])
     if t["carried_in"]:
         w.writerow(["Owed from earlier weeks", "", "", "", "", "", "", "", "", "", "", f"{t['carried_in']:.2f}"])
-    w.writerow(["Payout for the week", "", "", "", "", "", "", "", "", "", "", f"{t['net']:.2f}"])
+    w.writerow(["Payout for the week" if s.get("kind", "week") == "week" else "Total paid out (or owed) for the period", "", "", "", "", "", "", "", "", "", "", f"{t['net']:.2f}"])
     w.writerow(["Status", s["payout"]["label"]])
     return out.getvalue()
 
@@ -568,7 +628,7 @@ def statement_html(s: dict, token: str) -> str:
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Statement {e(s['period_label'])} · HarvestHub</title>
+<title>{e(s['title'])} {e(s['period_label'])} · HarvestHub</title>
 <style>
   :root {{ --bg:#F6F2E7; --text:#23291F; --muted:#767C6A; --primary:#2F4F3B; --border:#E7E2D3; --tint:#EAF2EC; --danger:#A33B2B; }}
   * {{ box-sizing:border-box; }}
@@ -593,9 +653,9 @@ def statement_html(s: dict, token: str) -> str:
 </style></head>
 <body><main>
   <div class="brand">HarvestHub</div>
-  <h1>Weekly statement</h1>
+  <h1>{e(s['title'])}</h1>
   <div class="meta">{e(s['farm_name'])}{(' · ' + e(s['farm_address'])) if s['farm_address'] else ''}</div>
-  <div class="meta">Week of {e(s['period_label'])} (Saturday to Friday) · {e(s['payout']['label'])}</div>
+  <div class="meta">{e(s['period_line'])} · {e(s['payout']['label'])}</div>
   <div class="actions">
     <button class="btn primary" onclick="window.print()">Print or save as PDF</button>
     <a class="btn" href="/statements/{e(token)}/csv">Download spreadsheet (CSV)</a>
