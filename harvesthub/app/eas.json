@@ -50,7 +50,9 @@
       }
     },
     "testflight": {
-      "ios": {}
+      "ios": {
+        "ascAppId": "6828820338"
+      }
     }
   }
 }
