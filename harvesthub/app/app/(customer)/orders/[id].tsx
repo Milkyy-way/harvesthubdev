@@ -309,7 +309,7 @@ export default function OrderDetailScreen() {
             ) : null}
             <View style={styles.summary}>
               <Text style={styles.summaryLabel}>
-                {unfinished ? 'Checkout started' : 'Placed'} {new Date(order.placed_at).toLocaleString()}
+                {unfinished ? 'Checkout started' : 'Placed'} {placedOn(order.placed_at)}
               </Text>
               <Text style={styles.summaryTotal}>
                 {order.payment?.charged_at_cutoff && !paymentSettled(order.payment.status) ? 'Up to ' : ''}${order.grand_total.toFixed(2)}
@@ -412,6 +412,14 @@ function paymentLine(order: Order): string {
     default:
       return 'Not paid yet';
   }
+}
+
+// "Sat, Nov 28 at 6:13 PM" rather than "11/28/2026, 6:13:57 PM".
+function placedOn(iso: string): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${day} at ${time}`;
 }
 
 function paymentSettled(status: string): boolean {

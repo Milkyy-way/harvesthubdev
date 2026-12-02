@@ -20,11 +20,13 @@ export default function CustomerTabsLayout() {
           tabBarIcon: ({ color, size }) => <IconSymbol name="house.fill" color={color} size={size} />,
         }}
       />
+      {/* "Savings", not "Dashboard" (UX pass 2026-12-01): what a shopper has
+          saved, and the ways to save more (Harvest Pass, group deals, pods). */}
       <Tabs.Screen
         name="dashboard"
         options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => <IconSymbol name="chart.bar.fill" color={color} size={size} />,
+          title: 'Savings',
+          tabBarIcon: ({ color, size }) => <IconSymbol name="dollarsign.circle.fill" color={color} size={size} />,
         }}
       />
       <Tabs.Screen

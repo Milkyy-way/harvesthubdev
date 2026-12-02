@@ -73,6 +73,14 @@ export function FarmerDetailHeader({ farmer }: Props) {
           </View>
         ) : null}
 
+        {/* How you get it, for a first-time shopper (UX pass 2026-12-01). */}
+        <View style={styles.metaRow}>
+          <MaterialIcons name="storefront" size={15} color={colors.textMuted} />
+          <Text style={[styles.metaText, styles.metaTextWrap]}>
+            Pickup at the farm. The address and your pickup code come with your order.
+          </Text>
+        </View>
+
         {farmer.farm_types.length > 0 ? (
           <View style={styles.chipRow}>
             {farmer.farm_types.map((type) => (
@@ -125,6 +133,7 @@ const styles = StyleSheet.create({
   name: { fontFamily: fonts.headlineBold, fontSize: 28, lineHeight: 34, color: colors.text, marginBottom: spacing.xs },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
   metaText: { fontSize: 13, color: colors.textMuted },
+  metaTextWrap: { flex: 1 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
   chip: {
     backgroundColor: colors.background,

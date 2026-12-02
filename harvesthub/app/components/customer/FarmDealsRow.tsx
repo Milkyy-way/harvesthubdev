@@ -32,7 +32,11 @@ export function FarmDealsRow({ farmerId }: { farmerId: string }) {
 
   return (
     <View style={styles.wrap}>
-      <FollowFarmButton farmerId={farmerId} />
+      {/* What following does, next to the button (UX pass 2026-12-01). */}
+      <View style={styles.followRow}>
+        <FollowFarmButton farmerId={farmerId} />
+        <Text style={styles.followHint}>Get a notification when this farm starts a group deal.</Text>
+      </View>
       {deals.length > 0 ? (
         <Pressable style={({ pressed }) => [styles.deals, pressed && styles.pressed]} onPress={open} accessibilityRole="button">
           <MaterialIcons name="groups" size={22} color={colors.primary} />
@@ -49,6 +53,8 @@ export function FarmDealsRow({ farmerId }: { farmerId: string }) {
 
 const styles = StyleSheet.create({
   wrap: { paddingHorizontal: spacing.lg, marginTop: spacing.sm, gap: spacing.sm },
+  followRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  followHint: { flex: 1, fontSize: 12, lineHeight: 16, color: colors.textMuted },
   deals: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.tint },
   pressed: { opacity: 0.8 },
   text: { flex: 1 },

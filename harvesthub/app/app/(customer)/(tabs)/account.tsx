@@ -18,6 +18,7 @@ import type { OrderStatus } from '../../../types/orders';
 import { requestOrdersTab } from '../../../lib/ordersTabRequest';
 import type { MembershipOverview } from '../../../types/membership';
 import { formatLongDate } from '../../../lib/harvestPass';
+import { formatMoney } from '../../../lib/format';
 
 export default function CustomerAccount() {
   const { session, profile, customerProfile } = useAuth();
@@ -59,35 +60,53 @@ export default function CustomerAccount() {
       ]
     : [];
 
+  const editProfile = () => router.push('/(customer)/edit-profile');
+  const initial = (firstName?.[0] ?? 'H').toUpperCase();
+
+  // UX pass 2026-12-01: one profile header (no "Hi, name" above the same
+  // name), a positive second stat (saved) instead of "Cancelled", and the
+  // profile details folded into one "Your details" section with Edit.
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <HeroShell headline={firstName ? `Hi, ${firstName}` : 'Your Account'} subheadline="Manage your profile, preferences, and orders." />
+      <HeroShell headline="Account" />
 
       <View style={styles.body}>
-        <View style={styles.profileHeader}>
+        <Pressable
+          style={({ pressed }) => [styles.profileHeader, pressed && styles.pressed]}
+          onPress={editProfile}
+          accessibilityRole="button"
+          accessibilityHint="Edit your profile"
+        >
           <View style={styles.avatar}>
-            <MaterialIcons name="person" size={26} color={colors.white} />
+            <Text style={styles.avatarText}>{initial}</Text>
           </View>
           <View style={styles.profileHeaderText}>
-            <Text style={styles.name}>{profile?.full_name ?? 'Your account'}</Text>
-            <Text style={styles.email}>{session?.user.email}</Text>
+            <Text style={styles.name} numberOfLines={1}>
+              {profile?.full_name ?? 'Your account'}
+            </Text>
+            <Text style={styles.email} numberOfLines={1}>
+              {session?.user.email}
+            </Text>
           </View>
-        </View>
+          <View style={styles.editPill}>
+            <Text style={styles.editPillText}>Edit</Text>
+          </View>
+        </Pressable>
 
         <View style={styles.statsRow}>
           <StatTile
             icon="receipt-long"
-            label="Total Orders"
+            label="Orders"
             value={summary ? String(summary.orders_total) : '—'}
             onPress={() => openOrders(summary && summary.orders_active === 0 ? 'completed' : 'active')}
             accessibilityHint="Opens your orders"
           />
           <StatTile
-            icon="cancel"
-            label="Cancelled"
-            value={summary ? String(summary.orders_cancelled) : '—'}
-            onPress={() => openOrders('cancelled')}
-            accessibilityHint="Opens your cancelled orders"
+            icon="savings"
+            label="Saved"
+            value={summary ? formatMoney(summary.savings_all_time) : '—'}
+            onPress={() => router.navigate('/(customer)/(tabs)/dashboard')}
+            accessibilityHint="Opens your savings"
           />
         </View>
 
@@ -112,25 +131,17 @@ export default function CustomerAccount() {
         <SettingsRow icon="help-outline" label="Help" onPress={() => router.push('/(customer)/help')} />
         <SettingsRow icon="settings" label="Settings" onPress={() => router.push('/(customer)/settings')} />
 
-        <Section title="Contact">
-          <InfoRow icon="email" label="Email" value={session?.user.email ?? '—'} />
+        <Section title="Your details" actionLabel="Edit" onAction={editProfile}>
           <InfoRow icon="phone" label="Phone" value={profile?.phone ?? 'Not set'} />
-        </Section>
-
-        <Section title="Delivery Address">
-          {addressLine.length > 0 ? (
-            <InfoRow icon="place" label="Address" value={addressLine.join('\n')} />
-          ) : (
-            <Text style={styles.emptyText}>No address on file.</Text>
-          )}
-        </Section>
-
-        <Section title="Dietary Preferences">
-          {dietaryLabels.length > 0 ? <ChipRow labels={dietaryLabels} /> : <Text style={styles.emptyText}>None set.</Text>}
-        </Section>
-
-        <Section title="Produce Interests">
-          {produceLabels.length > 0 ? <ChipRow labels={produceLabels} /> : <Text style={styles.emptyText}>None set.</Text>}
+          <InfoRow
+            icon="place"
+            label="Home address · farms near it show first"
+            value={addressLine.length > 0 ? addressLine.join('\n') : 'No address on file'}
+          />
+          <Text style={styles.prefLabel}>Dietary preferences</Text>
+          {dietaryLabels.length > 0 ? <ChipRow labels={dietaryLabels} /> : <Text style={styles.emptyText}>None set</Text>}
+          <Text style={styles.prefLabel}>Interested in</Text>
+          {produceLabels.length > 0 ? <ChipRow labels={produceLabels} /> : <Text style={styles.emptyText}>None set</Text>}
         </Section>
 
         <Pressable style={styles.logoutButton} onPress={() => signOut()}>
@@ -162,6 +173,7 @@ const styles = StyleSheet.create({
   content: { paddingBottom: spacing.xl },
   body: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
   profileHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
+  pressed: { opacity: 0.8 },
   avatar: {
     width: 56,
     height: 56,
@@ -170,10 +182,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  avatarText: { fontFamily: fonts.headline, fontSize: 24, color: colors.background },
   profileHeaderText: { flex: 1 },
-  name: { fontFamily: fonts.headlineBold, fontSize: 24, color: colors.text },
+  name: { fontFamily: fonts.headlineBold, fontSize: 22, color: colors.text },
   email: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
+  editPill: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  editPillText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   statsRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
+  prefLabel: { fontSize: 12.5, color: colors.textMuted, marginTop: spacing.md, marginBottom: spacing.xs },
   emptyText: { fontSize: 13, color: colors.textMuted },
   logoutButton: {
     flexDirection: 'row',

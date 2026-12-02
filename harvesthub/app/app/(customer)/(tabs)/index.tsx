@@ -8,10 +8,9 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { apiClient } from '../../../lib/apiClient';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { Header } from '../../../components/customer/Header';
-import { SavingsTicker } from '../../../components/customer/SavingsTicker';
 import { HarvestPassCard } from '../../../components/customer/HarvestPassCard';
 import { HarvestPassWelcome } from '../../../components/customer/HarvestPassWelcome';
-import { PodsHomeCard } from '../../../components/customer/PodsHomeCard';
+import { HowItWorksCard } from '../../../components/customer/HowItWorksCard';
 import { DealsHomeRail } from '../../../components/customer/DealsHomeRail';
 import { PlacePicker } from '../../../components/customer/PlacePicker';
 import { FarmerSpotlightRail } from '../../../components/customer/FarmerSpotlightRail';
@@ -28,7 +27,6 @@ import type {
 } from '../../../types/database';
 import type { DashboardSummary } from '../../../types/dashboard';
 import type { MembershipOverview } from '../../../types/membership';
-import type { PodSummary } from '../../../types/pods';
 import type { CustomerDealCard } from '../../../types/deals';
 import type { PlacesOverview } from '../../../types/places';
 
@@ -53,9 +51,9 @@ export default function CustomerHome() {
 
   const [spotlight, setSpotlight] = useState<FarmerSpotlightResponse['items']>([]);
   const [harvestPicks, setHarvestPicks] = useState<HarvestPicksResponse['items']>([]);
-  const [savingsAmount, setSavingsAmount] = useState<number | null>(null);
+  // Orders placed so far: "How HarvestHub works" shows until the first one.
+  const [ordersTotal, setOrdersTotal] = useState<number | null>(null);
   const [membership, setMembership] = useState<MembershipOverview | null>(null);
-  const [pods, setPods] = useState<PodSummary[] | null>(null);
   const [deals, setDeals] = useState<CustomerDealCard[]>([]);
   const [places, setPlaces] = useState<PlacesOverview | null>(null);
   const [pickingPlace, setPickingPlace] = useState(false);
@@ -85,8 +83,8 @@ export default function CustomerHome() {
       (err) => console.warn('Could not load harvest picks:', err)
     );
     apiClient.get<DashboardSummary>('/customers/me/dashboard-summary').then(
-      (res) => setSavingsAmount(res.data.savings_all_time),
-      (err) => console.warn('Could not load savings summary:', err)
+      (res) => setOrdersTotal(res.data.orders_total),
+      (err) => console.warn('Could not load order count:', err)
     );
   }, []);
 
@@ -107,10 +105,6 @@ export default function CustomerHome() {
       apiClient.get<MembershipOverview>('/membership').then(
         (res) => setMembership(res.data),
         (err) => console.warn('Could not load Harvest Pass status:', err)
-      );
-      apiClient.get<{ pods: PodSummary[] }>('/pods').then(
-        (res) => setPods(res.data.pods),
-        (err) => console.warn('Could not load pods:', err)
       );
       apiClient.get<{ deals: CustomerDealCard[] }>('/deals').then(
         (res) => setDeals(res.data.deals),
@@ -242,23 +236,24 @@ export default function CustomerHome() {
             {!filtering ? (
               <View style={styles.greeting}>
                 <Text style={styles.headline}>What&apos;s fresh {city ? `near ${city}` : 'near you'}</Text>
-                <Text style={styles.subheadline}>Straight from local farms, picked this week.</Text>
+                <Text style={styles.subheadline}>Order from local farms, then pick it up or get it delivered.</Text>
               </View>
             ) : null}
+            {!filtering && ordersTotal === 0 ? <HowItWorksCard /> : null}
             <CategoryRail
               variant="icons"
               categories={categories}
               selectedSlug={selectedCategory}
               onSelect={setSelectedCategory}
             />
+            {/* UX pass 2026-12-01: what there is to buy comes first, the ways to
+                save after it. Savings and pods live on the Savings tab now. */}
             {!filtering ? (
               <>
-                {savingsAmount != null && savingsAmount > 0 ? <SavingsTicker amount={savingsAmount} /> : null}
-                <HarvestPassCard overview={membership} onChanged={setMembership} />
-                <PodsHomeCard pods={pods} isMember={membership?.is_member ?? false} />
-                <DealsHomeRail deals={deals} />
-                <FarmerSpotlightRail items={spotlight} onPressFarmer={openFarm} />
                 <HarvestPicksRail items={harvestPicks} />
+                <DealsHomeRail deals={deals} />
+                <HarvestPassCard overview={membership} onChanged={setMembership} />
+                <FarmerSpotlightRail items={spotlight} onPressFarmer={openFarm} />
               </>
             ) : null}
             <SectionTitle title={listTitle} actionLabel={filtering ? 'Clear' : undefined} onAction={clearFilters} />

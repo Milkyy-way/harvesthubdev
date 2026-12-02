@@ -5,9 +5,11 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { SettingsRow } from '../../components/customer/SettingsRow';
 import { SUPPORT_EMAIL } from '../../constants/support';
+import { HowItWorksSteps } from '../../components/customer/HowItWorksCard';
 
-// No FAQ content is invented here; add real answers once you have them
-// rather than generic filler.
+// How HarvestHub works, where to sort out an order, and support (UX pass
+// 2026-12-01: the note to the owner that was here showed to customers). No
+// FAQ answers are invented: everything here is how the app already works.
 
 export default function HelpScreen() {
   const router = useRouter();
@@ -24,19 +26,24 @@ export default function HelpScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.sectionTitle}>How HarvestHub works</Text>
+        <View style={styles.note}>
+          <HowItWorksSteps />
+        </View>
+
+        <Text style={styles.sectionTitle}>A problem with an order?</Text>
+        <SettingsRow
+          icon="receipt-long"
+          label="Go to your orders"
+          caption="Open the order to cancel it, see your pickup code, or report a problem"
+          onPress={() => router.navigate('/(customer)/(tabs)/orders')}
+        />
         <SettingsRow
           icon="mail-outline"
-          label="Contact Support"
+          label="Contact support"
           caption={SUPPORT_EMAIL}
           onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
         />
-
-        <View style={styles.note}>
-          <Text style={styles.noteText}>
-            No help articles yet — this screen is a starting point. Let us know what questions customers actually ask and
-            we&apos;ll build a real FAQ here instead of guessing.
-          </Text>
-        </View>
       </ScrollView>
     </View>
   );
@@ -53,7 +60,7 @@ const styles = StyleSheet.create({
   },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontFamily: fonts.headline, fontSize: 17, color: colors.text },
-  content: { padding: spacing.lg },
-  note: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.lg },
-  noteText: { fontSize: 12.5, color: colors.textMuted, lineHeight: 18 },
+  content: { padding: spacing.lg, paddingTop: spacing.sm },
+  sectionTitle: { fontFamily: fonts.headline, fontSize: 20, color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
+  note: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md },
 });

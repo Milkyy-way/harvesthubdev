@@ -116,7 +116,7 @@ export function OrderCard({ order, onPress, showRebook, onRebook, rebooking }: P
           ) : (
             <>
               <MaterialIcons name="replay" size={14} color={colors.primary} />
-              <Text style={styles.rebookText}>Rebook</Text>
+              <Text style={styles.rebookText}>Order again</Text>
             </>
           )}
         </Pressable>

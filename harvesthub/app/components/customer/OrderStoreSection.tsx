@@ -9,6 +9,7 @@ import { TextField } from '../TextField';
 import { DeliveryTracker } from './DeliveryTracker';
 import { PodChargeCard } from './PodChargeCard';
 import { PickupCodeCard } from './PickupCodeCard';
+import { PickupProgress, pickupStep } from './PickupProgress';
 import { PROBLEM_REASONS } from './ReportProblemSheet';
 import { dayAndClock } from '../../lib/pickupTime';
 
@@ -33,7 +34,7 @@ type Props = {
 
 const STATUS_LABELS: Record<StoreOrder['status'], string> = {
   pending_payment: 'Awaiting payment',
-  paid: 'Paid — preparing',
+  paid: 'Preparing',
   ready_for_pickup: 'Ready for pickup',
   out_for_delivery: 'On the way',
   completed: 'Picked up',
@@ -132,6 +133,8 @@ export function OrderStoreSection({
   const problemLabel = problem ? PROBLEM_REASONS.find((r) => r.value === problem.reason)?.label ?? 'A problem' : null;
   const notReadyInTime =
     !!storeOrder.pickup?.free_cancel_from && new Date(storeOrder.pickup.free_cancel_from).getTime() <= Date.now();
+  // Not for a checkout that was never paid, or a payment Stripe is still confirming.
+  const progressStep = checkoutUnfinished || processing ? null : pickupStep(storeOrder, paysAtPickup);
 
   return (
     <View style={styles.container}>
@@ -168,6 +171,8 @@ export function OrderStoreSection({
           </Pressable>
         ) : null}
       </View>
+
+      {progressStep !== null ? <PickupProgress step={progressStep} /> : null}
 
       {dealCardFailed ? (
         <PodChargeCard

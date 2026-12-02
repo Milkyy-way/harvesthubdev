@@ -16,10 +16,16 @@ const TABS: { key: OrderStatus; label: string }[] = [
   { key: 'cancelled', label: 'Cancelled' },
 ];
 
-const EMPTY_MESSAGES: Record<OrderStatus, string> = {
-  active: 'No active orders. Browse nearby farms to place one.',
-  completed: 'No completed orders yet.',
-  cancelled: 'No cancelled orders.',
+// Empty lists say what will show up there, and offer the way to the farms
+// (UX pass 2026-12-01).
+const EMPTY: Record<OrderStatus, { title: string; body: string; browse: boolean }> = {
+  active: {
+    title: 'No orders on the way',
+    body: "When you order, you can follow it here: packing, ready, then picked up or delivered.",
+    browse: true,
+  },
+  completed: { title: 'No finished orders yet', body: "Orders you've picked up or had delivered show here.", browse: true },
+  cancelled: { title: 'No cancelled orders', body: 'Orders you or a farm cancel show here, with any refund.', browse: false },
 };
 
 export default function CustomerOrders() {
@@ -87,10 +93,13 @@ export default function CustomerOrders() {
         skipped_count > 0
           ? `Added what's still available to your cart — ${skipped_count} item${skipped_count === 1 ? '' : 's'} couldn't be fully added (out of stock or no longer offered).`
           : 'Added to your cart.';
-      Alert.alert('Rebooked', message, [{ text: 'View Cart', onPress: () => router.push('/(customer)/cart') }]);
+      Alert.alert('Added to your cart', message, [
+        { text: 'Keep browsing', style: 'cancel' },
+        { text: 'View cart', onPress: () => router.push('/(customer)/cart') },
+      ]);
     } catch (err: any) {
       console.warn('Could not rebook order:', err);
-      Alert.alert('Could not rebook', err?.response?.data?.detail ?? 'Please try again.');
+      Alert.alert("Couldn't add it to your cart", err?.response?.data?.detail ?? 'Please try again.');
     } finally {
       setReorderingId(null);
     }
@@ -144,9 +153,26 @@ export default function CustomerOrders() {
             />
           )}
           ListEmptyComponent={
-            <View style={styles.center}>
-              <Text style={styles.emptyText}>{error ?? EMPTY_MESSAGES[activeTab]}</Text>
-            </View>
+            error ? (
+              <View style={styles.center}>
+                <Text style={styles.emptyText}>{error}</Text>
+              </View>
+            ) : (
+              <View style={styles.center}>
+                <Text style={styles.emptyEmoji}>🧺</Text>
+                <Text style={styles.emptyTitle}>{EMPTY[activeTab].title}</Text>
+                <Text style={styles.emptyText}>{EMPTY[activeTab].body}</Text>
+                {EMPTY[activeTab].browse ? (
+                  <Pressable
+                    style={({ pressed }) => [styles.browseButton, pressed && styles.pressed]}
+                    onPress={() => router.navigate('/(customer)/(tabs)')}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.browseText}>Browse farms</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            )
           }
         />
       )}
@@ -183,6 +209,17 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   emptyContent: { flexGrow: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
-  emptyText: { color: colors.textMuted, fontSize: 14, textAlign: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.sm },
+  emptyEmoji: { fontSize: 40 },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+  emptyText: { color: colors.textMuted, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  browseButton: {
+    marginTop: spacing.sm,
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+    paddingVertical: 11,
+    paddingHorizontal: spacing.lg,
+  },
+  browseText: { color: colors.white, fontSize: 14.5, fontWeight: '700' },
+  pressed: { opacity: 0.8 },
 });

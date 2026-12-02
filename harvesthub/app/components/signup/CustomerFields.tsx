@@ -131,7 +131,9 @@ export function CustomerFields({ value, onChange, errors, onAddressFocus }: Prop
       />
 
       <View onLayout={(e) => (addressY.current = e.nativeEvent.layout.y)}>
-        <Text style={styles.sectionTitle}>Delivery / pickup address</Text>
+        {/* Why we ask (UX pass 2026-12-01): it's how Home finds nearby farms. */}
+        <Text style={styles.sectionTitle}>Your address</Text>
+        <Text style={styles.sectionHint}>We use it to show you farms nearby. You can add other places, like work, later.</Text>
         <AddressSearchField
           ref={street}
           label="Street address"
@@ -225,6 +227,7 @@ export function CustomerFields({ value, onChange, errors, onAddressFocus }: Prop
 
 const styles = StyleSheet.create({
   sectionTitle: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: spacing.sm, marginTop: spacing.sm },
+  sectionHint: { fontSize: 12, lineHeight: 16, color: colors.textMuted, marginTop: -4, marginBottom: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },
   flex1: { flex: 1 },
 });

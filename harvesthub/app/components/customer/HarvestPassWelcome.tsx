@@ -33,6 +33,10 @@ export function HarvestPassWelcome({
   useEffect(() => {
     if (!overview || !userId || shownForUser === userId) return;
     shownForUser = userId;
+    // UX pass 2026-12-01 (for the owner to confirm; it changes the 2026-10-31
+    // "every session" decision): only when there's something to offer. A
+    // member already has the Pass, and Home and Savings show its status.
+    if (overview.is_member) return;
     setVisible(true);
   }, [overview, userId]);
 

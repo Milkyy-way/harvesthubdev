@@ -19,6 +19,7 @@ const MAPPING = {
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
   'chart.bar.fill': 'bar-chart',
+  'dollarsign.circle.fill': 'savings',
   'bag.fill': 'shopping-bag',
   'person.fill': 'person',
   'leaf.fill': 'eco',
