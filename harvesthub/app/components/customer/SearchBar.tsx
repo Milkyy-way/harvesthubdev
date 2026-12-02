@@ -10,9 +10,8 @@ type Props = {
 
 // White search pill floating on the page background (soft shadow, no
 // border) — one of the few white surfaces on the shopping screens.
-// Home's search matches product names only (farm names aren't searched yet:
-// fix list), so the hint names products.
-export function SearchBar({ value, onChangeText, placeholder = 'Search eggs, kale, honey…' }: Props) {
+// Home's search matches farm names and product names (fix list #44).
+export function SearchBar({ value, onChangeText, placeholder = 'Search farms, eggs, kale…' }: Props) {
   return (
     <View style={styles.container}>
       <MaterialIcons name="search" size={21} color={colors.text} />

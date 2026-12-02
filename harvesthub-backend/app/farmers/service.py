@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import and_, exists
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -119,13 +119,18 @@ def list_farmer_feed(
 
     if search:
         like = f"%{search}%"
+        # A farm matches by its own name or by any active product's name
+        # (fix list #44: "Farm A" used to find nothing).
         q = q.filter(
-            exists().where(
-                and_(
-                    Product.farmer_id == FarmerProfile.id,
-                    Product.is_active.is_(True),
-                    Product.name.ilike(like),
-                )
+            or_(
+                FarmerProfile.farm_name.ilike(like),
+                exists().where(
+                    and_(
+                        Product.farmer_id == FarmerProfile.id,
+                        Product.is_active.is_(True),
+                        Product.name.ilike(like),
+                    )
+                ),
             )
         )
 
@@ -135,8 +140,9 @@ def list_farmer_feed(
 
     # matched_categories: trivial for a category tap; for a search term,
     # the distinct category slugs among that farmer's matching active
-    # products; empty when browsing with no filter (FarmerCard only
-    # renders this caption when a filter is active).
+    # products (empty when only the farm's name matched); empty when
+    # browsing with no filter (FarmerCard only renders this caption when a
+    # filter is active).
     matched_by_farmer: dict = defaultdict(set)
     if search:
         farmer_ids = [f.id for f in farmers]
