@@ -25,6 +25,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.customers.models import CustomerProfile
+from app.deals import alerts
 from app.deals import customer as customer_side
 from app.deals import service
 from app.deals.models import (
@@ -35,7 +36,6 @@ from app.deals.models import (
     OPEN_STATUSES,
     ORDERED,
     WAITING,
-    FarmFollow,
     GroupCommit,
     GroupDeal,
     GroupWaitlist,
@@ -371,42 +371,6 @@ def _refresh_waitlists(db: Session, now: datetime) -> int:
     return offered
 
 
-def _tell_followers(db: Session, now: datetime) -> int:
-    """A deal has opened: members following the farm hear first, and followers
-    without a pass hear when it opens to everyone. Each deal tells them once."""
-    deals = (
-        db.query(GroupDeal)
-        .filter(
-            GroupDeal.status.in_(("early_access", "live")),
-            GroupDeal.deadline_at > now,
-            (GroupDeal.members_told_at.is_(None)) | ((GroupDeal.status == "live") & (GroupDeal.public_told_at.is_(None))),
-        )
-        .all()
-    )
-    sent = 0
-    for deal in deals:
-        tell_members = deal.members_told_at is None
-        tell_public = deal.status == "live" and deal.public_told_at is None
-        deal.members_told_at = deal.members_told_at or now
-        if deal.status == "live":
-            deal.public_told_at = deal.public_told_at or now
-        context = customer_side.deal_context(db, deal)
-        joined = {c for (c,) in db.query(GroupCommit.customer_id).filter(GroupCommit.deal_id == deal.id, GroupCommit.status == ACTIVE)}
-        notices = []
-        for (customer_id,) in db.query(FarmFollow.customer_id).filter(FarmFollow.farmer_id == deal.farmer_id).all():
-            if customer_id in joined:
-                continue
-            member = membership_service.has_member_benefits(db, customer_id)
-            if member and tell_members:
-                notices.append(Notice(customer_id, "deal_published", {**context, "members_only": deal.status == "early_access"}, f"deal_published:{deal.id}:{customer_id}"))
-            elif not member and tell_public:
-                notices.append(Notice(customer_id, "deal_published", {**context, "members_only": False}, f"deal_published:{deal.id}:{customer_id}"))
-        db.commit()
-        notify_many(db, notices)
-        sent += len(notices)
-    return sent
-
-
 def _end_offers(db: Session, now: datetime) -> int:
     """The regular-price offer has ended: unsold stock goes back on sale."""
     ids = [
@@ -440,7 +404,11 @@ def run(db: Session, now: datetime | None = None) -> dict:
             db.rollback()
     return {
         "deals_updated": updated,
-        "deal_followers_told": _tell_followers(db, now),
+        # Followers, and customers nearby who said yes to deal alerts
+        # (app/deals/alerts.py, 2026-12-02).
+        "deal_alerts_queued": alerts.queue(db, now),
+        "deal_alerts_sent": alerts.send(db, now),
+        "deal_open_reminders": alerts.remind_at_open(db, now),
         "deal_waitlist_offers": _refresh_waitlists(db, now),
         "deal_joins_adopted": adopted,
         "deals_closed": closed,

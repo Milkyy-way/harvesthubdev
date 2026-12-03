@@ -50,3 +50,6 @@ class FarmerDetailOut(BaseModel):
     certifications: list[CertificationOut]
     # Promo codes the farm chose to show, that work right now.
     promotions: list[FarmPromoOut] = []
+    # "Tue–Sat 9 AM–5 PM", or None when the farm takes no pickup orders yet
+    # (2026-12-02).
+    pickup_hours: Optional[str] = None

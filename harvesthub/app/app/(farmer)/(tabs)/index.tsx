@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { View, Text, ScrollView, Pressable, RefreshControl, ActivityIndicator, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -82,6 +82,9 @@ export default function FarmerHome() {
         break;
       case 'deal':
         router.push({ pathname: '/(farmer)/deals/[id]', params: { id: params.id } });
+        break;
+      case 'pickup_hours':
+        router.push('/(farmer)/pickup-settings' as Href);
         break;
     }
   };

@@ -19,9 +19,12 @@ let shownForUser: string | null = null;
 export function HarvestPassWelcome({
   overview,
   onChanged,
+  hold = false,
 }: {
   overview: MembershipOverview | null;
   onChanged: (overview: MembershipOverview) => void;
+  // Wait (2026-12-02): the first-visit tour of Home goes first.
+  hold?: boolean;
 }) {
   const { session } = useAuth();
   const router = useRouter();
@@ -31,14 +34,14 @@ export function HarvestPassWelcome({
   const userId = session?.user.id ?? null;
 
   useEffect(() => {
-    if (!overview || !userId || shownForUser === userId) return;
+    if (!overview || !userId || hold || shownForUser === userId) return;
     shownForUser = userId;
     // UX pass 2026-12-01 (for the owner to confirm; it changes the 2026-10-31
     // "every session" decision): only when there's something to offer. A
     // member already has the Pass, and Home and Savings show its status.
     if (overview.is_member) return;
     setVisible(true);
-  }, [overview, userId]);
+  }, [overview, userId, hold]);
 
   if (!overview) return null;
   const min = `$${overview.free_service_fee_min_subtotal.toFixed(0)}`;

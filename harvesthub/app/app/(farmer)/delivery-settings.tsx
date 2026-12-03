@@ -8,23 +8,17 @@ import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
 import { TextField } from '../../components/TextField';
-import type { DeliverySettings, DeliveryWindow } from '../../types/delivery';
+import { WeeklyHoursEditor, hoursRange } from '../../components/farmer/WeeklyHoursEditor';
+import type { DeliverySettings } from '../../types/delivery';
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 6 AM … 10 PM
 const CUTOFFS = [12, 24, 48];
 
-function hourLabel(hour: number): string {
-  return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
-}
-
-function windowLabel(w: DeliveryWindow): string {
-  const start = Number(w.start_time.slice(0, 2));
-  const end = Number(w.end_time.slice(0, 2));
-  return `${DAYS[w.weekday]} · ${hourLabel(start)}–${hourLabel(end)}`;
-}
-
-const pad = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+// Set once, like shop hours (2026-12-02): it used to be one window at a time.
+const PRESETS = [
+  { label: 'Weekday evenings', hours: hoursRange([0, 1, 2, 3, 4], 16, 19) },
+  { label: 'Weekend mornings', hours: hoursRange([5, 6], 9, 12) },
+  { label: 'Saturdays', hours: hoursRange([5], 10, 14) },
+];
 
 // Whether the farm delivers, and on what terms: its fee (the farm keeps all
 // of it), how far it goes, its weekly windows and when orders close. See
@@ -37,9 +31,6 @@ export default function DeliverySettingsScreen() {
   const [radiusText, setRadiusText] = useState('');
   const [podFee, setPodFee] = useState('');
   const [saving, setSaving] = useState(false);
-  const [newDay, setNewDay] = useState<number | null>(null);
-  const [newStart, setNewStart] = useState<number | null>(null);
-  const [newEnd, setNewEnd] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -64,17 +55,6 @@ export default function DeliverySettingsScreen() {
   }
 
   const update = (patch: Partial<DeliverySettings>) => setSettings({ ...settings, ...patch });
-
-  const addWindow = () => {
-    if (newDay === null || newStart === null || newEnd === null) return;
-    const next = [...settings.windows, { weekday: newDay, start_time: pad(newStart), end_time: pad(newEnd) }].sort(
-      (a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)
-    );
-    update({ windows: next });
-    setNewDay(null);
-    setNewStart(null);
-    setNewEnd(null);
-  };
 
   const save = async () => {
     const feeValue = Number(fee);
@@ -199,57 +179,17 @@ export default function DeliverySettingsScreen() {
         </View>
         <Text style={styles.caption}>Before each delivery window, so you know what to pack.</Text>
 
-        <Text style={styles.sectionTitle}>Delivery windows</Text>
-        {settings.windows.length === 0 ? <Text style={styles.caption}>No windows yet — add the times you can deliver.</Text> : null}
-        {settings.windows.map((w, i) => (
-          <View key={`${w.weekday}-${w.start_time}`} style={styles.windowRow}>
-            <MaterialIcons name="schedule" size={18} color={colors.primary} />
-            <Text style={styles.windowText}>{windowLabel(w)}</Text>
-            <Pressable
-              onPress={() => update({ windows: settings.windows.filter((_, j) => j !== i) })}
-              hitSlop={10}
-              accessibilityLabel={`Remove ${windowLabel(w)}`}
-            >
-              <MaterialIcons name="close" size={20} color={colors.textMuted} />
-            </Pressable>
-          </View>
-        ))}
-
-        <View style={styles.addBox}>
-          <Text style={styles.fieldLabel}>Add a window</Text>
-          <View style={styles.chips}>
-            {DAYS.map((d, i) => (
-              <Chip key={d} label={d} selected={newDay === i} onPress={() => setNewDay(i)} />
-            ))}
-          </View>
-          <Text style={styles.subLabel}>From</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsLine}>
-            {HOURS.slice(0, -1).map((h) => (
-              <Chip
-                key={h}
-                label={hourLabel(h)}
-                selected={newStart === h}
-                onPress={() => {
-                  setNewStart(h);
-                  if (newEnd !== null && newEnd <= h) setNewEnd(null);
-                }}
-              />
-            ))}
-          </ScrollView>
-          <Text style={styles.subLabel}>Until</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsLine}>
-            {HOURS.filter((h) => newStart === null || h > newStart).map((h) => (
-              <Chip key={h} label={hourLabel(h)} selected={newEnd === h} onPress={() => setNewEnd(h)} />
-            ))}
-          </ScrollView>
-          <Pressable
-            style={[styles.addButton, (newDay === null || newStart === null || newEnd === null) && styles.disabled]}
-            onPress={addWindow}
-            disabled={newDay === null || newStart === null || newEnd === null}
-          >
-            <MaterialIcons name="add" size={18} color={colors.primary} />
-            <Text style={styles.addButtonText}>Add window</Text>
-          </Pressable>
+        <Text style={styles.sectionTitle}>When you deliver</Text>
+        <Text style={styles.caption}>Customers choose one of these times at checkout. Tap a time to change it.</Text>
+        <View style={styles.editor}>
+          <WeeklyHoursEditor
+            value={settings.windows}
+            onChange={(windows) => update({ windows })}
+            presets={PRESETS}
+            defaultStart={16}
+            defaultEnd={19}
+            noun="delivery"
+          />
         </View>
 
         <Text style={styles.fine}>
@@ -279,6 +219,7 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 }
 
 const styles = StyleSheet.create({
+  editor: { marginTop: spacing.sm },
   container: { flex: 1, backgroundColor: colors.background },
   center: { alignItems: 'center', justifyContent: 'center' },
   header: {

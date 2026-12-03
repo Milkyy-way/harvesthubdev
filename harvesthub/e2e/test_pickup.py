@@ -198,13 +198,29 @@ cust7.post(f"/orders/{card['order']['id']}/discard")
 hh.q("update store_orders so set collected_answer = 'yes' from orders o where o.id = so.order_id and o.customer_id = %(c)s "
      "and so.status = 'not_picked' and so.farm_name like 'ZZ Autotest%%'", c=cust7.id)
 
-# --- 4. Ready from a later time ------------------------------------------------------------------------
-print("\n== 4. Ready from a later time")
-order4, so4 = place_and_pay(cust, "B", [("ZZ Eggs", 1)])
-later = (datetime.now(timezone.utc) + timedelta(hours=14)).replace(microsecond=0)
-farm["B"].post(f"/farmers/me/orders/{so4['id']}/ready", {"ready_from": later.isoformat()})
+# --- 4. The pickup time the customer chose at checkout (2026-12-02) -------------------------------------
+print("\n== 4. A pickup time chosen at checkout")
+fill_cart(cust, [("ZZ Eggs", 1)])
+options = cust.get("/pickup/options", params={"farmer_ids": farm["B"].id})["farms"][0]
+r.check("the farm offers pickup times", options["available"] and len(options["slots"]) > 0, options.get("reason"))
+chosen = options["slots"][1] if len(options["slots"]) > 1 else options["slots"][0]
+try:
+    cust.post("/orders", {"groups": [{"farmer_id": farm["B"].id, "fulfillment_method": "pickup", "pickup_starts_at": None}], "payment_method": "card"})
+    r.check("an order without a pickup time is refused", False, "it was placed")
+except hh.ApiError as e:
+    r.check("an order without a pickup time is refused", e.status == 400 and "pickup time" in str(e).lower(), e)
+o4 = cust.post("/orders", {"groups": [{"farmer_id": farm["B"].id, "fulfillment_method": "pickup", "pickup_starts_at": chosen["starts_at"]}], "payment_method": "card"})
+hh.pay(o4["client_secret"])
+order4 = o4["order"]["id"]
+hh.wait_for(lambda: (payment(order4) or {}).get("status") == "succeeded", timeout=45) or cust.post(f"/orders/{order4}/sync-payment-status")
+so4 = store_orders(order4)[farm["B"].id]
 w = hh.q1("select pickup_starts_at, pickup_ends_at from store_orders where id = %(s)s", s=so4["id"])
-r.check("the window starts then, for 3 hours", w["pickup_starts_at"] == later and w["pickup_ends_at"] == later + timedelta(hours=3), w)
+r.check("the chosen time is the order's pickup window",
+        w["pickup_starts_at"].isoformat() == datetime.fromisoformat(chosen["starts_at"]).astimezone(timezone.utc).isoformat()
+        and w["pickup_ends_at"].isoformat() == datetime.fromisoformat(chosen["ends_at"]).astimezone(timezone.utc).isoformat(), w)
+farm["B"].post(f"/farmers/me/orders/{so4['id']}/ready")
+w2 = hh.q1("select pickup_starts_at, pickup_ends_at from store_orders where id = %(s)s", s=so4["id"])
+r.check("packed early: the window stays the customer's time", w2 == w, (w, w2))
 farm["B"].post(f"/farmers/me/orders/{so4['id']}/handover", {"code": pickup_code(cust, order4, so4["id"])})
 r.check("an early customer can still be handed it", store_orders(order4)[farm["B"].id]["status"] == "completed")
 

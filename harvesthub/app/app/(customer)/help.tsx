@@ -7,6 +7,11 @@ import { SettingsRow } from '../../components/customer/SettingsRow';
 import { SUPPORT_EMAIL } from '../../constants/support';
 import { HowItWorksSteps } from '../../components/customer/HowItWorksCard';
 
+// A short "how it works" video (2026-12-02): the owner records it and sets
+// EXPO_PUBLIC_HELP_VIDEO_URL (a YouTube or other link) in the EAS environment.
+// Until then the row doesn't show.
+const HELP_VIDEO_URL = process.env.EXPO_PUBLIC_HELP_VIDEO_URL ?? '';
+
 // How HarvestHub works, where to sort out an order, and support (UX pass
 // 2026-12-01: the note to the owner that was here showed to customers). No
 // FAQ answers are invented: everything here is how the app already works.
@@ -30,6 +35,20 @@ export default function HelpScreen() {
         <View style={styles.note}>
           <HowItWorksSteps />
         </View>
+        {HELP_VIDEO_URL ? (
+          <SettingsRow
+            icon="play-circle-outline"
+            label="Watch how it works"
+            caption="A short video: ordering, picking a time, and collecting with your code"
+            onPress={() => Linking.openURL(HELP_VIDEO_URL)}
+          />
+        ) : null}
+        <SettingsRow
+          icon="tour"
+          label="Show me around again"
+          caption="The quick tour of the Home screen"
+          onPress={() => router.navigate({ pathname: '/(customer)/(tabs)', params: { tour: String(Date.now()) } })}
+        />
 
         <Text style={styles.sectionTitle}>A problem with an order?</Text>
         <SettingsRow

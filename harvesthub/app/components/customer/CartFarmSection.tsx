@@ -5,6 +5,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { CartLineItemRow } from './CartLineItemRow';
 import { FulfillmentSelector } from './FulfillmentSelector';
+import type { FarmPickupOption } from '../../types/pickup';
 import type { CartFarmGroup } from '../../types/database';
 import type { FulfillmentMethod } from '../../types/checkout';
 import type { FarmDeliveryOption } from '../../types/delivery';
@@ -22,6 +23,10 @@ type Props = {
   onSelectDeliverySlot: (startsAt: string) => void;
   podId: string | null;
   onSelectPod: (podId: string | null) => void;
+  // The farm's pickup times (GET /pickup/options), and the one chosen.
+  pickup: FarmPickupOption | null;
+  pickupSlot: string | null;
+  onSelectPickupSlot: (startsAt: string) => void;
   // Only with more than one farm in the cart (2026-11-14): with one, the
   // footer's Checkout is the same thing.
   readyToPlaceSeparately: boolean;
@@ -41,6 +46,9 @@ export function CartFarmSection({
   onSelectDeliverySlot,
   podId,
   onSelectPod,
+  pickup,
+  pickupSlot,
+  onSelectPickupSlot,
   readyToPlaceSeparately,
   onPlaceOrderSeparately,
 }: Props) {
@@ -97,6 +105,9 @@ export function CartFarmSection({
         onSelectDeliverySlot={onSelectDeliverySlot}
         podId={podId}
         onSelectPod={onSelectPod}
+        pickup={pickup}
+        pickupSlot={pickupSlot}
+        onSelectPickupSlot={onSelectPickupSlot}
       />
 
       {readyToPlaceSeparately ? (

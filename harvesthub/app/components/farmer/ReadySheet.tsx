@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
-import { clock, dayAndClock } from '../../lib/pickupTime';
+import { clock, dayAndClock, pickupWindow } from '../../lib/pickupTime';
 import type { FarmerOrder } from '../../types/farmer';
 
 type Props = {
@@ -56,6 +56,12 @@ export function ReadySheet({ order, submitting, onClose, onConfirm }: Props) {
   })();
 
   const nowEnds = new Date(now + PICKUP_HOURS * 3600 * 1000).toISOString();
+  // The customer chose a pickup time at checkout (2026-12-02): that's the
+  // window, so there's nothing to pick here. Packed after it ended, they get
+  // 3 hours from now.
+  const chosenStart = order?.pickup_starts_at ?? null;
+  const chosenEnd = order?.pickup_ends_at ?? null;
+  const chosenPassed = chosenEnd ? new Date(chosenEnd).getTime() <= now : false;
   const close = () => {
     setLater(false);
     onClose();
@@ -68,11 +74,22 @@ export function ReadySheet({ order, submitting, onClose, onConfirm }: Props) {
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
           <ScrollView>
             <Text style={styles.title}>Ready for pickup?</Text>
-            <Text style={styles.body}>
-              {order?.customer_name ?? 'The customer'} gets a 4-digit code and {PICKUP_HOURS} hours to pick up. When they arrive,
-              enter their code to hand the order over.
-            </Text>
+            {chosenStart && chosenEnd ? (
+              <Text style={styles.body}>
+                {chosenPassed
+                  ? `${order?.customer_name ?? 'The customer'}'s pickup time has passed, so they get ${PICKUP_HOURS} hours from now, until ${clock(nowEnds)}.`
+                  : `${order?.customer_name ?? 'The customer'} chose ${pickupWindow(chosenStart, chosenEnd)}.`}{' '}
+                They get a 4-digit code now. When they arrive, enter their code to hand the order over.
+              </Text>
+            ) : (
+              <Text style={styles.body}>
+                {order?.customer_name ?? 'The customer'} gets a 4-digit code and {PICKUP_HOURS} hours to pick up. When they arrive,
+                enter their code to hand the order over.
+              </Text>
+            )}
 
+            {chosenStart && chosenEnd ? null : (
+            <>
             <Pressable style={[styles.option, !later && styles.optionOn]} onPress={() => setLater(false)} accessibilityRole="radio">
               <Text style={[styles.optionTitle, !later && styles.optionTitleOn]}>Ready now</Text>
               <Text style={[styles.optionText, !later && styles.optionTextOn]}>Pickup until {clock(nowEnds)}</Text>
@@ -113,6 +130,8 @@ export function ReadySheet({ order, submitting, onClose, onConfirm }: Props) {
                 ) : null}
               </>
             ) : null}
+            </>
+            )}
 
             <View style={styles.actions}>
               <Pressable style={styles.keepButton} onPress={close} disabled={submitting}>
@@ -120,8 +139,8 @@ export function ReadySheet({ order, submitting, onClose, onConfirm }: Props) {
               </Pressable>
               <Pressable
                 style={[styles.confirmButton, later && !chosen && styles.disabled]}
-                onPress={() => onConfirm(later ? chosen : null)}
-                disabled={submitting || (later && !chosen)}
+                onPress={() => onConfirm(later && !chosenStart ? chosen : null)}
+                disabled={submitting || (later && !chosenStart && !chosen)}
               >
                 {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.confirmText}>Mark ready</Text>}
               </Pressable>

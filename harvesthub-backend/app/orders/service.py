@@ -81,9 +81,11 @@ _PACKED = (
 )
 _DELIVERY_CLOSED = "Orders for this delivery have closed and the farm is getting it ready, so it can't be cancelled now."
 _NOT_PICKED = "The pickup time for this order has ended, so it can't be cancelled."
-# A customer cancelling a pickup the farm hadn't packed within a day
-# (pickup_rules.NOT_READY_LIMIT): it counts as the farm's cancellation.
-FARM_NOT_READY_REASON = "The farm didn't have it ready within 24 hours"
+# A customer cancelling a pickup the farm hadn't packed by the end of their
+# pickup time (or, without one, within pickup_rules.NOT_READY_LIMIT): it counts
+# as the farm's cancellation. The older wording is still on past cancellations.
+FARM_NOT_READY_REASON = "The farm didn't have it ready in time"
+FARM_NOT_READY_REASONS = (FARM_NOT_READY_REASON, "The farm didn't have it ready within 24 hours")
 # A Neighborhood Pod order saves a card, and is charged at the farm's cutoff
 # (app/pods/charging.py).
 POD_ORDER_PURPOSE = "pod_order"
@@ -446,6 +448,7 @@ def create_order(db: Session, customer, request: CreateOrderRequest) -> tuple[di
             promo_code=g.promo_code,
             delivery_starts_at=g.delivery_starts_at,
             pod_id=g.pod_id,
+            pickup_starts_at=g.pickup_starts_at,
         )
         for g in request.groups
     ]
@@ -460,6 +463,11 @@ def create_order(db: Session, customer, request: CreateOrderRequest) -> tuple[di
         if group["delivery_error"]:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=f"{group['farm_name']}: {group['delivery_error']}"
+            )
+    for group in preview["groups"]:
+        if group["fulfillment_method"] == "pickup" and group["pickup_error"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=f"{group['farm_name']}: {group['pickup_error']}"
             )
     # A pod order is charged at its farm's cutoff, on its own.
     is_pod_order = any(g["pod_id"] for g in preview["groups"])
@@ -503,6 +511,9 @@ def create_order(db: Session, customer, request: CreateOrderRequest) -> tuple[di
             delivery_address_zip=delivery.address_zip if delivery else None,
             delivery_window_starts_at=group["delivery_window_starts_at"],
             delivery_window_ends_at=group["delivery_window_ends_at"],
+            # The pickup time the customer chose (2026-12-02): the pickup window.
+            pickup_starts_at=group["pickup_starts_at"],
+            pickup_ends_at=group["pickup_ends_at"],
             pod_id=group["pod_id"],
             pod_drop_version=group["pod_drop_version"],
             pod_full_fee=group["pod_full_fee"],
@@ -927,15 +938,26 @@ def _iso(value) -> str | None:
     return _as_aware(value).isoformat() if value else None
 
 
+def farm_late_from(store_order: StoreOrder) -> datetime | None:
+    """When a pickup the farm hasn't packed counts as late: the end of the
+    customer's chosen pickup time (2026-12-02), or, for an order without one,
+    a day after the farm got it. None once packed, or for a group deal."""
+    if (
+        store_order.fulfillment_method != "pickup"
+        or store_order.status not in ("paid", "pending_payment")
+        or store_order.released_to_farmer_at is None
+        or store_order.group_deal_id
+    ):
+        return None
+    if store_order.pickup_ends_at is not None:
+        return _as_aware(store_order.pickup_ends_at)
+    return _as_aware(store_order.released_to_farmer_at) + pickup_rules.NOT_READY_LIMIT
+
+
 def _farm_late(store_order: StoreOrder, now: datetime) -> bool:
-    """A pickup the farm hasn't packed within a day of getting it."""
-    return (
-        store_order.fulfillment_method == "pickup"
-        and store_order.status in ("paid", "pending_payment")
-        and store_order.released_to_farmer_at is not None
-        and not store_order.group_deal_id
-        and now >= _as_aware(store_order.released_to_farmer_at) + pickup_rules.NOT_READY_LIMIT
-    )
+    """A pickup the farm hasn't packed in time (farm_late_from)."""
+    late_from = farm_late_from(store_order)
+    return late_from is not None and now >= late_from
 
 
 def _delivery_closed(db: Session, store_order: StoreOrder, now: datetime) -> bool:
@@ -969,7 +991,7 @@ def farm_cancel_amounts(db: Session, store_order: StoreOrder, siblings: list | N
     kept = sum(
         float(s.fixed_fee)
         for s in with_fixed
-        if s.id in cancellations and (cancellations[s.id][0] == "farmer" or cancellations[s.id][1] == FARM_NOT_READY_REASON)
+        if s.id in cancellations and (cancellations[s.id][0] == "farmer" or cancellations[s.id][1] in FARM_NOT_READY_REASONS)
     )
     return round(total + kept, 2), round(charge + kept, 2)
 
@@ -1036,11 +1058,7 @@ def _customer_actions(db: Session, so: StoreOrder, payment: Payment | None, sibl
             "picked_up_at": _iso(so.completed_at) if so.status == "completed" else None,
             "not_picked_at": _iso(so.not_picked_at),
             # Not packed by then: the customer can cancel with everything back.
-            "free_cancel_from": (
-                _iso(_as_aware(so.released_to_farmer_at) + pickup_rules.NOT_READY_LIMIT)
-                if so.status in ("paid", "pending_payment") and so.released_to_farmer_at and not so.group_deal_id
-                else None
-            ),
+            "free_cancel_from": _iso(farm_late_from(so)),
         }
     finished_at = so.completed_at if so.status == "completed" else so.not_picked_at if so.status == "not_picked" else None
     report_until = _as_aware(finished_at) + pickup_rules.REPORT_WINDOW if finished_at else None

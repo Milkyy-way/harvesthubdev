@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { Image } from 'expo-image';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -77,6 +77,12 @@ export default function FarmerAccount() {
               onPress={() => router.push('/(farmer)/farm-profile')}
             />
             <SettingsRow icon="star-outline" label="Ratings" caption={ratingsCaption} onPress={() => router.push('/(farmer)/ratings')} />
+            <SettingsRow
+              icon="schedule"
+              label="Pickup hours"
+              caption="When customers can collect orders"
+              onPress={() => router.push('/(farmer)/pickup-settings' as Href)}
+            />
             <SettingsRow
               icon="local-shipping"
               label="Delivery settings"

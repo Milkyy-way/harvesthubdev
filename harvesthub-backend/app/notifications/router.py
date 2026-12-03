@@ -34,4 +34,6 @@ def read_settings(db: Session = Depends(get_db), user=Depends(get_current_user))
 def update_settings(
     payload: UpdateNotificationSettingsRequest, db: Session = Depends(get_db), user=Depends(get_current_user)
 ):
-    return service.update_settings(db, user["id"], payload.push_enabled, payload.email_enabled, payload.sms_enabled)
+    return service.update_settings(
+        db, user["id"], payload.push_enabled, payload.email_enabled, payload.sms_enabled, payload.deal_alerts
+    )

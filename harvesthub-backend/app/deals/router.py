@@ -141,6 +141,16 @@ def leave_waitlist(deal_id: str, db: Session = Depends(get_db), customer=Depends
     return customer_side.leave_waitlist(db, customer, deal_id)
 
 
+@customer_router.post("/{deal_id}/remind", response_model=CustomerDealOut)
+def remind_me(deal_id: str, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
+    return customer_side.set_reminder(db, customer, deal_id, True)
+
+
+@customer_router.delete("/{deal_id}/remind", response_model=CustomerDealOut)
+def stop_reminding(deal_id: str, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
+    return customer_side.set_reminder(db, customer, deal_id, False)
+
+
 # Following a farm: hearing when it publishes a deal.
 follow_router = APIRouter(prefix="/farm-follows", tags=["group deals"])
 

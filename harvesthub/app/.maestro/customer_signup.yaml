@@ -52,9 +52,22 @@ appId: com.harvesthubmarket.app
     element: "Sign up"
     direction: DOWN
 - tapOn: "Sign up"
+# 2026-12-02: a new customer's first Home starts with a 4-step tour, then the
+# Harvest Pass offer.
+- extendedWaitUntil:
+    visible: "Skip tour"
+    timeout: 60000
+- assertVisible: "1 of 4"
+- takeScreenshot: customer_signup_tour
+- tapOn: "Next"
+- assertVisible: "2 of 4"
+- tapOn: "Next"
+- assertVisible: "Your orders"
+- tapOn: "Next"
+- tapOn: "Start shopping"
 - extendedWaitUntil:
     visible: "Not now"
-    timeout: 60000
+    timeout: 30000
 - assertVisible: "Your first 30 days of Harvest Pass are free"
 - tapOn: "Not now"
 # Home's first screen since 2026-11-14: the heading, then the Pass card.

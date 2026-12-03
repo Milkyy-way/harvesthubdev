@@ -11,7 +11,7 @@ import { PodChargeCard } from './PodChargeCard';
 import { PickupCodeCard } from './PickupCodeCard';
 import { PickupProgress, pickupStep } from './PickupProgress';
 import { PROBLEM_REASONS } from './ReportProblemSheet';
-import { dayAndClock } from '../../lib/pickupTime';
+import { dayAndClock, pickupWindow } from '../../lib/pickupTime';
 
 type Props = {
   orderId: string;
@@ -135,6 +135,15 @@ export function OrderStoreSection({
     !!storeOrder.pickup?.free_cancel_from && new Date(storeOrder.pickup.free_cancel_from).getTime() <= Date.now();
   // Not for a checkout that was never paid, or a payment Stripe is still confirming.
   const progressStep = checkoutUnfinished || processing ? null : pickupStep(storeOrder, paysAtPickup);
+  // The pickup time the customer chose at checkout (2026-12-02), shown while
+  // the farm packs it. Once it's ready, the code card shows the time.
+  const chosenTime =
+    storeOrder.fulfillment_method === 'pickup' &&
+    (storeOrder.status === 'paid' || storeOrder.status === 'pending_payment') &&
+    storeOrder.pickup?.starts_at &&
+    storeOrder.pickup?.ends_at
+      ? pickupWindow(storeOrder.pickup.starts_at, storeOrder.pickup.ends_at)
+      : null;
 
   return (
     <View style={styles.container}>
@@ -171,6 +180,13 @@ export function OrderStoreSection({
           </Pressable>
         ) : null}
       </View>
+
+      {chosenTime && !checkoutUnfinished ? (
+        <View style={styles.timeRow}>
+          <MaterialIcons name="schedule" size={16} color={colors.primaryDark} />
+          <Text style={styles.timeText}>Pick up {chosenTime}</Text>
+        </View>
+      ) : null}
 
       {progressStep !== null ? <PickupProgress step={progressStep} /> : null}
 
@@ -256,12 +272,17 @@ export function OrderStoreSection({
       ) : null}
       {preparing && !notReadyInTime ? (
         <Text style={styles.hint}>
-          The farm is packing your order. When it&apos;s ready you&apos;ll get a 4-digit pickup code here, and 3 hours to pick it up.
+          {chosenTime
+            ? "The farm is packing your order for your pickup time. When it's ready you'll get a 4-digit pickup code here."
+            : "The farm is packing your order. When it's ready you'll get a 4-digit pickup code here, and 3 hours to pick it up."}
         </Text>
       ) : null}
       {preparing && notReadyInTime && canCancel ? (
         <Text style={styles.note}>
-          The farm hasn&apos;t packed this order within a day. You can keep waiting, or cancel it and get everything back
+          {chosenTime
+            ? "The farm didn't have this order ready by the end of your pickup time."
+            : "The farm hasn't packed this order within a day."}{' '}
+          You can keep waiting, or cancel it and get everything back
           {storeOrder.cancel_refund ? ` ($${storeOrder.cancel_refund.toFixed(2)})` : ''}.
         </Text>
       ) : null}
@@ -429,6 +450,18 @@ function BreakdownLine({
 }
 
 const styles = StyleSheet.create({
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.tint,
+    borderRadius: radius.md,
+    alignSelf: 'flex-start',
+  },
+  timeText: { fontSize: 13.5, fontWeight: '700', color: colors.primaryDark },
   // One farm's part of the order straight on the page background, a line
   // between farms — no white card.
   container: {

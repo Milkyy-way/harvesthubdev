@@ -16,12 +16,19 @@ import { ProductCard } from '../../../components/customer/ProductCard';
 import { ProductCardGrid } from '../../../components/customer/ProductCardGrid';
 import { CartTotalBar } from '../../../components/customer/CartTotalBar';
 import type { Category, FarmerDetail, ProductItem } from '../../../types/database';
+import { useAuth } from '../../../contexts/AuthContext';
+import { markSeen } from '../../../lib/firstRun';
 
 type ViewMode = 'list' | 'grid';
 
 export default function FarmerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { session } = useAuth();
+  const signedInId = session?.user.id ?? null;
+  useEffect(() => {
+    markSeen('farm_opened', signedInId);
+  }, [signedInId]);
 
   const [farmer, setFarmer] = useState<FarmerDetail | null>(null);
   const [farmerError, setFarmerError] = useState<string | null>(null);

@@ -209,6 +209,8 @@ def _settings_out(prefs: NotificationSettings | None, profile: Profile) -> dict:
         "email_available": bool(settings.RESEND_API_KEY),
         "sms_available": bool(settings.TELNYX_API_KEY and settings.TELNYX_FROM_NUMBER),
         "sms_phone": channels.us_phone_e164(profile.phone),
+        "deal_alerts": bool(prefs and prefs.deal_alerts),
+        "deal_alerts_asked": prefs is not None and prefs.deal_alerts is not None,
     }
 
 
@@ -224,7 +226,12 @@ def get_settings(db: Session, profile_id) -> dict:
 
 
 def update_settings(
-    db: Session, profile_id, push_enabled: bool | None, email_enabled: bool | None, sms_enabled: bool | None
+    db: Session,
+    profile_id,
+    push_enabled: bool | None,
+    email_enabled: bool | None,
+    sms_enabled: bool | None,
+    deal_alerts: bool | None = None,
 ) -> dict:
     profile = _profile(db, profile_id)
     prefs = db.get(NotificationSettings, profile_id)
@@ -243,5 +250,7 @@ def update_settings(
             )
         prefs.sms_enabled = sms_enabled
         prefs.sms_consented_at = datetime.now(timezone.utc) if sms_enabled else None
+    if deal_alerts is not None:
+        prefs.deal_alerts = deal_alerts
     db.commit()
     return _settings_out(prefs, profile)

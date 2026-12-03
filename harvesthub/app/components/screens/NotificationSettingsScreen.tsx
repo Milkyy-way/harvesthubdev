@@ -9,8 +9,9 @@ import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
 import { getPushPermission, registerForPushNotifications, type PushPermission } from '../../lib/pushNotifications';
 import type { NotificationSettings } from '../../types/notifications';
+import { useAuth } from '../../contexts/AuthContext';
 
-type Channel = 'push_enabled' | 'email_enabled' | 'sms_enabled';
+type Channel = 'push_enabled' | 'email_enabled' | 'sms_enabled' | 'deal_alerts';
 
 // "+12025550123" -> "(202) 555-0123"
 function formatPhone(e164: string): string {
@@ -25,6 +26,7 @@ function formatPhone(e164: string): string {
 export default function NotificationSettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { profile } = useAuth();
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [permission, setPermission] = useState<PushPermission | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -147,6 +149,17 @@ export default function NotificationSettingsScreen() {
                 onChange={toggleSms}
                 busy={saving === 'sms_enabled'}
                 disabled={!settings.sms_phone && !settings.sms_enabled}
+              />
+            ) : null}
+
+            {profile?.role === 'customer' ? (
+              <ToggleRow
+                icon="local-offer"
+                label="Group deals near me"
+                caption="When a farm within 15 miles starts a group deal. At most one alert a day."
+                value={Boolean(settings.deal_alerts)}
+                onChange={(v) => save('deal_alerts', v)}
+                busy={saving === 'deal_alerts'}
               />
             ) : null}
 

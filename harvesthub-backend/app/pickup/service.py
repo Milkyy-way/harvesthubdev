@@ -1,7 +1,11 @@
 """Pickup with a code (decided with the user 2026-11-19/20). The rules and
 their numbers are in app/pickup/rules.py.
 
-  Farm taps Ready (now, or from a time)  ->  ready_for_pickup, code + window
+  Customer picks a pickup time at checkout (2026-12-02, app/pickup/hours.py)
+  Farm taps Ready                        ->  ready_for_pickup, code; the window
+                                             is the time the customer chose
+  (Orders without a chosen time — group deals — get "now, or from a time"
+  and PICKUP_WINDOW, as before.)
   Farm enters the customer's code        ->  completed (handed over)
   Window ends                            ->  not_picked (the scheduled job)
   Customer turns up within a day after   ->  completed (a late handover)
@@ -84,14 +88,24 @@ def mark_ready(db: Session, farmer_id, store_order_id: str, ready_from: datetime
             detail=f"This order can't be marked ready (current status: '{store_order.status}')",
         )
     now = _now()
-    starts = max(_aware(ready_from), now) if ready_from else now
-    if starts > now + READY_FROM_MAX_AHEAD:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a time within the next 3 days.")
+    chosen_start, chosen_end = _aware(store_order.pickup_starts_at), _aware(store_order.pickup_ends_at)
+    if chosen_start and chosen_end and now < chosen_end:
+        # The customer's chosen time is the window. Packed late, inside it:
+        # they still get at least PICKUP_EXTENSION from now.
+        starts, ends = chosen_start, max(chosen_end, now + PICKUP_EXTENSION)
+    elif chosen_start and chosen_end:
+        # Packed after the chosen time ended: a fresh window from now.
+        starts, ends = now, now + PICKUP_WINDOW
+    else:
+        starts = max(_aware(ready_from), now) if ready_from else now
+        if starts > now + READY_FROM_MAX_AHEAD:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a time within the next 3 days.")
+        ends = starts + PICKUP_WINDOW
 
     store_order.status = "ready_for_pickup"
     store_order.ready_at = now
     store_order.pickup_starts_at = starts
-    store_order.pickup_ends_at = starts + PICKUP_WINDOW
+    store_order.pickup_ends_at = ends
     store_order.pickup_extended_at = None
     store_order.pickup_code = _new_code()
     store_order.pickup_code_failures = 0
@@ -420,20 +434,27 @@ def _windows_ending(db: Session, now: datetime, limit: int = 50) -> int:
 
 
 def _not_ready(db: Session, now: datetime) -> int:
-    """A day on and the farm hasn't packed it: the customer is told they can
+    """The farm hasn't packed it by the end of the customer's pickup time (or,
+    for an order without one, within a day): the customer is told they can
     cancel with everything back (orders.cancel_terms)."""
-    rows = (
+    waiting = (
         db.query(StoreOrder)
         .filter(
             StoreOrder.fulfillment_method == "pickup",
             StoreOrder.status.in_(("paid", "pending_payment")),
             StoreOrder.group_deal_id.is_(None),
             StoreOrder.released_to_farmer_at.isnot(None),
-            StoreOrder.released_to_farmer_at <= now - NOT_READY_LIMIT,
-            StoreOrder.released_to_farmer_at > now - NOT_READY_LIMIT - timedelta(days=1),
         )
-        .all()
     )
+    rows = waiting.filter(
+        StoreOrder.pickup_ends_at.isnot(None),
+        StoreOrder.pickup_ends_at <= now,
+        StoreOrder.pickup_ends_at > now - timedelta(days=1),
+    ).all() + waiting.filter(
+        StoreOrder.pickup_ends_at.is_(None),
+        StoreOrder.released_to_farmer_at <= now - NOT_READY_LIMIT,
+        StoreOrder.released_to_farmer_at > now - NOT_READY_LIMIT - timedelta(days=1),
+    ).all()
     notices = []
     for so in rows:
         payment = _payment(db, so)
@@ -442,7 +463,7 @@ def _not_ready(db: Session, now: datetime) -> int:
             Notice(
                 _customer_id(db, so),
                 "order_not_ready",
-                {"farm_name": so.farm_name, "order_id": str(so.order_id), "refund": refund},
+                {"farm_name": so.farm_name, "order_id": str(so.order_id), "refund": refund, "had_time": so.pickup_ends_at is not None},
                 f"order_not_ready:{so.id}",
             )
         )

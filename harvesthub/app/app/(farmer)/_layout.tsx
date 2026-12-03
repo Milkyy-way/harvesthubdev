@@ -22,6 +22,7 @@ export default function FarmerLayout() {
       <Stack.Screen name="deliveries" />
       <Stack.Screen name="delivery-run/[id]" />
       <Stack.Screen name="delivery-settings" />
+      <Stack.Screen name="pickup-settings" />
       <Stack.Screen name="promo-codes" />
       <Stack.Screen name="farm-profile" />
       <Stack.Screen name="documents" />

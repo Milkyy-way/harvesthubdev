@@ -32,7 +32,7 @@ from app.core.localtime import LOCAL_TZ
 from app.core.models import Profile
 from app.farmers.models import FarmerProfile
 from app.orders.models import Order, OrderCancellation, StoreOrder, StoreOrderItem
-from app.orders.service import FARM_NOT_READY_REASON
+from app.orders.service import FARM_NOT_READY_REASONS
 from app.payments.models import Payment
 from app.payouts.models import LedgerEntry, Payout
 from app.problems.models import ProblemReport
@@ -172,7 +172,7 @@ def _refund_detail(ctx: dict) -> str:
 
 def _charge_detail(ctx: dict) -> str:
     cancel = ctx["cancel"] if ctx else None
-    if cancel is not None and cancel.reason == FARM_NOT_READY_REASON:
+    if cancel is not None and cancel.reason in FARM_NOT_READY_REASONS:
         return "Not packed within 24 hours, so the customer cancelled"
     return "You cancelled a paid order"
 

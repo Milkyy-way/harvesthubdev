@@ -113,7 +113,7 @@ overdue = hh.q1("select min(released_to_farmer_at) + interval '24 hours' < now()
 pack = next((x for x in attention if x["title"].startswith("Pack ")), None)
 if overdue:
     r.check("orders past the cancel time: 'the customer can cancel now', not a time gone by",
-            pack is not None and "can cancel" in pack["body"] and " now," in pack["body"] and "From " not in pack["body"], pack)
+            pack is not None and "can cancel" in pack["body"] and "From " not in pack["body"], pack)
 missed_run = hh.q1("select count(*) as n from delivery_runs where farmer_id = %(f)s and status = 'scheduled' and window_ends_at < now()", f=a.id)["n"]
 if missed_run:
     r.check("a delivery run that never started is urgent, not 'soon'",

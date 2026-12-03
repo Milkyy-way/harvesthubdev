@@ -1,10 +1,10 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import type { FarmFulfillment, FulfillmentMethod } from '../types/checkout';
 
-// Every farm starts on pickup — nothing to tap before checkout is ready.
-// Delivery (farms that offer it, to the customer's saved address or their
-// pod's drop point) needs a window chosen too.
-const PICKUP: FarmFulfillment = { method: 'pickup', deliverySlot: null, podId: null };
+// Every farm starts on pickup. A pickup time is chosen from the farm's hours
+// (2026-12-02); delivery (farms that offer it, to the customer's saved
+// address or their pod's drop point) needs a window chosen instead.
+const PICKUP: FarmFulfillment = { method: 'pickup', deliverySlot: null, podId: null, pickupSlot: null };
 
 type CheckoutDraftContextType = {
   fulfillmentByFarm: Record<string, FarmFulfillment>;
@@ -12,6 +12,7 @@ type CheckoutDraftContextType = {
   setMethod: (farmerId: string, method: FulfillmentMethod) => void;
   setDeliverySlot: (farmerId: string, startsAt: string | null) => void;
   setPod: (farmerId: string, podId: string | null) => void;
+  setPickupSlot: (farmerId: string, startsAt: string | null) => void;
 };
 
 const CheckoutDraftContext = createContext<CheckoutDraftContextType>({
@@ -20,6 +21,7 @@ const CheckoutDraftContext = createContext<CheckoutDraftContextType>({
   setMethod: () => {},
   setDeliverySlot: () => {},
   setPod: () => {},
+  setPickupSlot: () => {},
 });
 
 // Session-local, in-memory only — this is a draft of "how will each
@@ -47,8 +49,12 @@ export function CheckoutDraftProvider({ children }: { children: React.ReactNode 
     setFulfillmentByFarm((prev) => ({ ...prev, [farmerId]: { ...(prev[farmerId] ?? PICKUP), podId, deliverySlot: null } }));
   }, []);
 
+  const setPickupSlot = useCallback((farmerId: string, startsAt: string | null) => {
+    setFulfillmentByFarm((prev) => ({ ...prev, [farmerId]: { ...(prev[farmerId] ?? PICKUP), pickupSlot: startsAt } }));
+  }, []);
+
   return (
-    <CheckoutDraftContext.Provider value={{ fulfillmentByFarm, ensureFarm, setMethod, setDeliverySlot, setPod }}>
+    <CheckoutDraftContext.Provider value={{ fulfillmentByFarm, ensureFarm, setMethod, setDeliverySlot, setPod, setPickupSlot }}>
       {children}
     </CheckoutDraftContext.Provider>
   );

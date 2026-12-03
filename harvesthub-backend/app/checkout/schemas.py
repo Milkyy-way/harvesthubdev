@@ -13,6 +13,9 @@ class CheckoutGroupRequest(BaseModel):
     delivery_starts_at: Optional[str] = None
     # Deliver to this Neighborhood Pod's drop point instead of home.
     pod_id: Optional[str] = None
+    # Pickup: the chosen time's start, exactly as GET /pickup/options
+    # returned it (slots[].starts_at). Required to place a pickup order.
+    pickup_starts_at: Optional[str] = None
 
 
 class CheckoutPreviewRequest(BaseModel):
@@ -56,6 +59,10 @@ class CheckoutGroupOut(BaseModel):
     delivery_window_label: Optional[str] = None
     delivery_address_line: Optional[str] = None
     delivery_error: Optional[str] = None
+    # Pickup: the chosen time, or why the order can't be placed yet (no time
+    # chosen, the farm has no pickup hours, or the time has gone).
+    pickup_window_label: Optional[str] = None
+    pickup_error: Optional[str] = None
     pod_id: Optional[str] = None
     pod_name: Optional[str] = None
     pod_savings: float = 0  # the most the pod can save against home delivery

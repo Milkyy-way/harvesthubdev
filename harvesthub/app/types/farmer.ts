@@ -262,7 +262,7 @@ export interface FarmerPromoCodeInput {
 // --- Home feed (GET /farmers/me/home, 2026-11-28) ------------------------------------
 
 export type AttentionTone = 'urgent' | 'warn' | 'info';
-export type AttentionScreen = 'new_product' | 'product' | 'products' | 'orders' | 'delivery_run' | 'deal';
+export type AttentionScreen = 'new_product' | 'product' | 'products' | 'orders' | 'delivery_run' | 'deal' | 'pickup_hours';
 
 export interface AttentionItem {
   priority: number;

@@ -98,6 +98,13 @@ def seed_farms(report: hh.Report) -> dict:
         )
         hh.q("update profiles set status = 'active' where id = %(id)s", id=uid)
         farms[f["key"]] = hh.User(f["email"])
+        # Pickup hours (2026-12-02): every day, all day, no packing time, so a
+        # pickup time is always offered whenever the tests run.
+        hours = farms[f["key"]].call("PUT", "/farmers/me/pickup/settings", {
+            "hours": [{"weekday": d, "start_time": "00:00", "end_time": "23:00"} for d in range(7)],
+            "prep_hours": 0,
+        })[1]
+        report.check(f"{f['farm']} has pickup hours", len(hours["hours"]) == 7, hours)
         report.check(f"{f['farm']} exists and is approved", hh.q1(
             "select 1 from profiles p join farmer_verification v on v.id = p.id where p.id = %(id)s and p.status = 'active' and v.status = 'approved'",
             id=uid) is not None)

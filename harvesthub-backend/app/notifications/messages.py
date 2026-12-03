@@ -145,7 +145,7 @@ def order_ready(ctx: dict) -> Message:
     where = f" at {ctx['pickup_address']}" if ctx.get("pickup_address") else ""
     if ctx.get("later"):
         when = f"from {_day_and_clock(ctx['starts_at'])} until {_clock(ctx['ends_at'])}"
-        title = "Your pickup time is set"
+        title = "Your order is packed"
         intro = f"{farm} has your order packed. Pick it up{where} {when}."
     else:
         when = f"by {_clock(ctx['ends_at'])}"
@@ -261,17 +261,19 @@ def picked_up(ctx: dict) -> Message:
 
 
 def order_not_ready(ctx: dict) -> Message:
-    """ctx: farm_name, order_id, refund. A day on, the farm hasn't packed it."""
+    """ctx: farm_name, order_id, refund, had_time. The farm hasn't packed it by
+    the end of the customer's pickup time (had_time), or within a day."""
     farm = ctx["farm_name"]
     refund = ctx.get("refund") or 0
     back = f" for a full refund of {_money(refund)}" if refund else ""
+    late = "by the end of your pickup time" if ctx.get("had_time") else "yet, a day on"
     return Message(
         title="Your order isn't ready yet",
         body=f"{farm} hasn't packed your order yet. You can keep waiting, or cancel it{back}.",
         channels=(PUSH, EMAIL),
         url=f"/(customer)/orders/{ctx['order_id']}",
         email_paragraphs=[
-            f"It's been a day and {farm} hasn't packed your order yet.",
+            f"{farm} hasn't packed your order {late}.",
             f"You can keep waiting, or cancel it from the order in the app{back}.",
         ],
     )
@@ -656,12 +658,12 @@ def deal_joined(ctx: dict) -> Message:
     when = _when(ctx["deadline_at"])
     return Message(
         title="You're in",
-        body=f"{ctx['households']} of {ctx['goal']} households for {ctx['product_name']}. You're only charged if the deal unlocks.",
+        body=f"{ctx['households']} of {ctx['goal']} customers for {ctx['product_name']}. You're only charged if the deal reaches its goal.",
         channels=(PUSH, EMAIL),
         url=_deal_url(ctx),
         email_paragraphs=[
             f"You've joined the group deal on {ctx['product_name']} from {ctx['farm_name']}.",
-            f"Your card has been saved, and nothing has been charged. It closes on {when}: if {ctx['goal']} households have "
+            f"Your card has been saved, and nothing has been charged. It closes on {when}: if {ctx['goal']} customers have "
             "joined by then, your card is charged once. If not, you pay nothing.",
             "You can withdraw until 12 hours before it closes.",
         ],
@@ -669,11 +671,47 @@ def deal_joined(ctx: dict) -> Message:
 
 
 def deal_published(ctx: dict) -> Message:
-    """ctx: deal_id, product_name, farm_name, goal, deadline_at, members_only."""
-    head_start = " Harvest Pass members get the first 24 hours." if ctx["members_only"] else ""
+    """A new group deal near the customer, or from a farm they follow
+    (app/deals/alerts.py). ctx: deal_id, product_name, farm_name, goal,
+    deadline_at, member, percent, members_only, public_opens_at."""
+    product, farm, pct = ctx["product_name"], ctx["farm_name"], ctx.get("percent")
+    off = f"{pct}% off" if pct else "a lower price"
+    if ctx.get("member"):
+        title = f"New group deal: {product}, {off}"
+        body = (
+            f"{farm}. Harvest Pass members get the first 24 hours, so you're early. Join before it fills."
+            if ctx.get("members_only")
+            else f"{farm}: {off} if {ctx['goal']} customers join. Join before it fills."
+        )
+    else:
+        title = f"{product}: {off} at {farm}"
+        body = (
+            f"Harvest Pass members are joining now. It opens to everyone {_day_and_clock(ctx['public_opens_at'])}, if any are left."
+            if ctx.get("members_only")
+            else f"{off.capitalize()} if {ctx['goal']} customers join. Join before it fills."
+        )
+    return Message(title=title, body=body, channels=(PUSH,), url=_deal_url(ctx))
+
+
+def deals_nearby(ctx: dict) -> Message:
+    """Several deals waited for the once-a-day alert. ctx: count, best_percent, farms."""
+    farms = ctx["farms"]
+    names = farms[0] if len(farms) == 1 else ", ".join(farms[:2]) + (f" and {len(farms) - 2} more" if len(farms) > 2 else "")
     return Message(
-        title=f"{ctx['farm_name']} has a new group deal",
-        body=f"{ctx['product_name']}: a lower price if {ctx['goal']} households join.{head_start}",
+        title=f"{ctx['count']} new group deals near you",
+        body=f"Up to {ctx['best_percent']}% off, from {names}.",
+        channels=(PUSH,),
+        url="/(customer)/deals",
+    )
+
+
+def deal_open_reminder(ctx: dict) -> Message:
+    """"Remind me when it opens". ctx: as deal_published, plus shares_left."""
+    left = ctx.get("shares_left", 0)
+    pct = ctx.get("percent")
+    return Message(
+        title=f"{ctx['product_name']} is open to everyone now",
+        body=f"{ctx['farm_name']}: {pct}% off. {left} left. Join before it fills." if pct else f"{ctx['farm_name']}: {left} left. Join before it fills.",
         channels=(PUSH,),
         url=_deal_url(ctx),
     )
@@ -689,7 +727,7 @@ def deal_waitlist_offer(ctx: dict) -> Message:
         url=_deal_url(ctx),
         email_paragraphs=[
             f"A share of the {ctx['product_name']} group deal from {ctx['farm_name']} has opened up, and you're next on the waitlist.",
-            f"It's held for you until {until}. After that it goes to the next household. Open the deal in the app to claim it.",
+            f"It's held for you until {until}. After that it goes to the next person in line. Open the deal in the app to claim it.",
         ],
     )
 
@@ -700,9 +738,9 @@ def deal_progress(ctx: dict) -> Message:
     if ctx["milestone"] == "goal":
         title, body = "The deal has reached its goal", f"{ctx['product_name']}: you'll be charged when it closes, as long as it stays there."
     elif ctx["milestone"] == "80":
-        title, body = f"Just {left} more to unlock", f"{ctx['product_name']} is almost there. Share it with a neighbor."
+        title, body = f"Just {left} more to reach the goal", f"{ctx['product_name']} is almost there. Share it with a neighbor."
     else:
-        title, body = "Halfway there", f"{ctx['households']} of {ctx['goal']} households have joined the {ctx['product_name']} deal."
+        title, body = "Halfway there", f"{ctx['households']} of {ctx['goal']} customers have joined the {ctx['product_name']} deal."
     return Message(title=title, body=body, channels=(PUSH,), url=_deal_url(ctx))
 
 
@@ -723,7 +761,7 @@ def deal_changed(ctx: dict) -> Message:
     if ctx.get("share_price") is not None:
         parts.append(f"the price is now {_money(ctx['share_price'])}")
     if ctx.get("new_goal") is not None:
-        parts.append(f"the goal is now {ctx['new_goal']} households")
+        parts.append(f"the goal is now {ctx['new_goal']} customers")
     return Message(
         title="Better terms on your group deal",
         body=f"{ctx['product_name']}: {' and '.join(parts)}.",
@@ -750,7 +788,7 @@ def deal_extended(ctx: dict) -> Message:
 def deal_unlocked(ctx: dict) -> Message:
     """ctx: as deal_joined."""
     return Message(
-        title="It unlocked!",
+        title="It worked! You get the deal price",
         body=f"The {ctx['product_name']} deal reached its goal. We're charging your card now.",
         channels=(PUSH,),
         url=_deal_url(ctx),
@@ -784,7 +822,7 @@ def deal_farmer_progress(ctx: dict) -> Message:
     title = "Your deal reached its goal" if ctx["milestone"] == "goal" else f"Your deal is {ctx['milestone']}% of the way there"
     return Message(
         title=title,
-        body=f"{ctx['households']} of {ctx['goal']} households have joined {ctx['product_name']}.",
+        body=f"{ctx['households']} of {ctx['goal']} customers have joined {ctx['product_name']}.",
         channels=(PUSH,),
         url=_farmer_deal_url(ctx),
     )
@@ -794,11 +832,11 @@ def deal_farmer_last_day(ctx: dict) -> Message:
     """ctx: as deal_joined."""
     return Message(
         title="Your deal is short of its goal",
-        body=f"{ctx['product_name']}: {ctx['households']} of {ctx['goal']} households with less than a day left. You can lower the goal.",
+        body=f"{ctx['product_name']}: {ctx['households']} of {ctx['goal']} customers with less than a day left. You can lower the goal.",
         channels=(PUSH, EMAIL),
         url=_farmer_deal_url(ctx),
         email_paragraphs=[
-            f"Your {ctx['product_name']} deal has {ctx['households']} of {ctx['goal']} households with less than a day left.",
+            f"Your {ctx['product_name']} deal has {ctx['households']} of {ctx['goal']} customers with less than a day left.",
             "If it doesn't reach the goal, nobody is charged and your stock goes back on sale. You can lower the goal in the app.",
         ],
     )
@@ -807,15 +845,15 @@ def deal_farmer_last_day(ctx: dict) -> Message:
 def deal_farmer_unlocked(ctx: dict) -> Message:
     """ctx: as deal_joined, plus households, earnings."""
     body = (
-        f"{ctx['product_name']}: {ctx['households']} households, about {_money(ctx['earnings'])} after commission. "
+        f"{ctx['product_name']}: {ctx['households']} customers, about {_money(ctx['earnings'])} after commission. "
         "Their orders reach you as each card is charged."
     )
-    return Message(title="Your deal unlocked", body=body, channels=(PUSH, EMAIL), url=_farmer_deal_url(ctx), email_paragraphs=[body])
+    return Message(title="Your deal reached its goal", body=body, channels=(PUSH, EMAIL), url=_farmer_deal_url(ctx), email_paragraphs=[body])
 
 
 def deal_farmer_expired(ctx: dict) -> Message:
     """ctx: as deal_joined, plus households."""
-    body = f"{ctx['product_name']} ended with {ctx['households']} of {ctx['goal']} households. Nobody was charged, and your stock is back on sale."
+    body = f"{ctx['product_name']} ended with {ctx['households']} of {ctx['goal']} customers. Nobody was charged, and your stock is back on sale."
     return Message(title="Your deal didn't reach its goal", body=body, channels=(PUSH, EMAIL), url=_farmer_deal_url(ctx), email_paragraphs=[body])
 
 
@@ -1103,6 +1141,8 @@ BUILDERS = {
     "pod_removed": pod_removed,
     "pod_promo": pod_promo,
     "deal_published": deal_published,
+    "deals_nearby": deals_nearby,
+    "deal_open_reminder": deal_open_reminder,
     "deal_waitlist_offer": deal_waitlist_offer,
     "deal_joined": deal_joined,
     "deal_progress": deal_progress,

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
+import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
 import { colors, spacing, fonts } from '../../../constants/theme';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -10,7 +11,9 @@ import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { Header } from '../../../components/customer/Header';
 import { HarvestPassCard } from '../../../components/customer/HarvestPassCard';
 import { HarvestPassWelcome } from '../../../components/customer/HarvestPassWelcome';
-import { HowItWorksCard } from '../../../components/customer/HowItWorksCard';
+import { GetStartedCard } from '../../../components/customer/GetStartedCard';
+import { HomeTour } from '../../../components/customer/HomeTour';
+import { hasSeen, markSeen } from '../../../lib/firstRun';
 import { DealsHomeRail } from '../../../components/customer/DealsHomeRail';
 import { PlacePicker } from '../../../components/customer/PlacePicker';
 import { FarmerSpotlightRail } from '../../../components/customer/FarmerSpotlightRail';
@@ -33,8 +36,16 @@ import type { PlacesOverview } from '../../../types/places';
 const PAGE_SIZE = 20;
 
 export default function CustomerHome() {
-  const { customerProfile, profile } = useAuth();
+  const { customerProfile, profile, session } = useAuth();
   const router = useRouter();
+  const userId = session?.user.id ?? null;
+  const tabBarHeight = useBottomTabBarHeight();
+  // First-start help (2026-12-02): a short tour of Home for a new customer,
+  // then the Get started checklist until their first pickup.
+  const searchRef = useRef<View>(null);
+  const categoriesRef = useRef<View>(null);
+  const [tour, setTour] = useState<'unknown' | 'show' | 'done'>('unknown');
+  const [ordersCompleted, setOrdersCompleted] = useState(0);
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -51,7 +62,7 @@ export default function CustomerHome() {
 
   const [spotlight, setSpotlight] = useState<FarmerSpotlightResponse['items']>([]);
   const [harvestPicks, setHarvestPicks] = useState<HarvestPicksResponse['items']>([]);
-  // Orders placed so far: "How HarvestHub works" shows until the first one.
+  // Orders placed so far, for the Get started checklist and the tour.
   const [ordersTotal, setOrdersTotal] = useState<number | null>(null);
   const [membership, setMembership] = useState<MembershipOverview | null>(null);
   const [deals, setDeals] = useState<CustomerDealCard[]>([]);
@@ -82,10 +93,6 @@ export default function CustomerHome() {
       (res) => setHarvestPicks(res.data.items),
       (err) => console.warn('Could not load harvest picks:', err)
     );
-    apiClient.get<DashboardSummary>('/customers/me/dashboard-summary').then(
-      (res) => setOrdersTotal(res.data.orders_total),
-      (err) => console.warn('Could not load order count:', err)
-    );
   }, []);
 
   useEffect(() => {
@@ -100,6 +107,17 @@ export default function CustomerHome() {
       apiClient.get<CartSummary>('/cart').then(
         (res) => setCartItemCount(res.data.item_count),
         (err) => console.warn('Could not load cart count:', err)
+      );
+      // On focus, so the Get started checklist ticks off a first order.
+      apiClient.get<DashboardSummary>('/customers/me/dashboard-summary').then(
+        (res) => {
+          setOrdersTotal(res.data.orders_total);
+          setOrdersCompleted(res.data.orders_completed);
+        },
+        (err) => {
+          console.warn('Could not load order count:', err);
+          setOrdersTotal((n) => n ?? -1); // unknown: no tour, no checklist
+        }
       );
       // Also on focus: joining Harvest Pass elsewhere should hide the banner.
       apiClient.get<MembershipOverview>('/membership').then(
@@ -203,6 +221,33 @@ export default function CustomerHome() {
         ? `${total} farm${total === 1 ? '' : 's'} near you`
         : 'Farms near you';
 
+  // The tour: once per account, for a customer who hasn't ordered yet.
+  useEffect(() => {
+    if (tour !== 'unknown' || ordersTotal === null) return;
+    if (ordersTotal !== 0) {
+      setTour('done');
+      return;
+    }
+    let active = true;
+    hasSeen('home_tour', userId).then((seen) => {
+      if (!active) return;
+      if (seen) setTour('done');
+      else setTimeout(() => active && setTour('show'), 600);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tour, ordersTotal, userId]);
+  // Help > "Show me around again" opens Home with ?tour=<time>.
+  const { tour: tourAgain } = useLocalSearchParams<{ tour?: string }>();
+  useEffect(() => {
+    if (tourAgain) setTour('show');
+  }, [tourAgain]);
+  const finishTour = () => {
+    setTour('done');
+    markSeen('home_tour', userId);
+  };
+
   const openFarm = (id: string) => router.push({ pathname: '/(customer)/farmer/[id]', params: { id } });
   const clearFilters = () => {
     setSelectedCategory(null);
@@ -211,7 +256,15 @@ export default function CustomerHome() {
 
   return (
     <View style={styles.container}>
-      <HarvestPassWelcome overview={membership} onChanged={setMembership} />
+      <HarvestPassWelcome overview={membership} onChanged={setMembership} hold={tour !== 'done'} />
+      <HomeTour
+        visible={tour === 'show'}
+        searchRef={searchRef}
+        categoriesRef={categoriesRef}
+        tabCount={4}
+        tabBarHeight={tabBarHeight}
+        onDone={finishTour}
+      />
       <PlacePicker visible={pickingPlace} overview={places} onClose={() => setPickingPlace(false)} onChanged={applyPlaces} />
       <StatusBar style="dark" />
       <Header
@@ -222,6 +275,7 @@ export default function CustomerHome() {
         cartItemCount={cartItemCount}
         onPressCart={() => router.push('/(customer)/cart')}
         avatarInitial={avatarInitial}
+        searchRef={searchRef}
       />
       <FarmerFeedList
         items={items}
@@ -239,13 +293,17 @@ export default function CustomerHome() {
                 <Text style={styles.subheadline}>Order from local farms, then pick it up or get it delivered.</Text>
               </View>
             ) : null}
-            {!filtering && ordersTotal === 0 ? <HowItWorksCard /> : null}
-            <CategoryRail
-              variant="icons"
-              categories={categories}
-              selectedSlug={selectedCategory}
-              onSelect={setSelectedCategory}
-            />
+            {!filtering && ordersTotal !== null && ordersTotal >= 0 ? (
+              <GetStartedCard cartItemCount={cartItemCount} ordersTotal={ordersTotal} ordersCompleted={ordersCompleted} />
+            ) : null}
+            <View ref={categoriesRef} collapsable={false}>
+              <CategoryRail
+                variant="icons"
+                categories={categories}
+                selectedSlug={selectedCategory}
+                onSelect={setSelectedCategory}
+              />
+            </View>
             {/* UX pass 2026-12-01: what there is to buy comes first, the ways to
                 save after it. Savings and pods live on the Savings tab now. */}
             {!filtering ? (

@@ -9,10 +9,10 @@ export function DealPayoutPanel({ payout, goal, capacity }: { payout: DealPayout
   return (
     <View style={styles.panel}>
       <Text style={styles.title}>What you&apos;d earn</Text>
-      <Row label={`Each share, after our ${Math.round(payout.commission_rate * 100)}%`} value={money(payout.net_per_share)} />
-      <Row label={`At the goal (${goal} shares)`} value={money(payout.net_at_goal)} strong />
-      <Row label={`If all ${capacity} shares go`} value={money(payout.net_at_capacity)} strong />
-      <Row label={`The same ${goal} shares at the regular price`} value={money(payout.regular_net_at_goal)} />
+      <Row label={`Each one, after our ${Math.round(payout.commission_rate * 100)}%`} value={money(payout.net_per_share)} />
+      <Row label={`If ${goal} customers join (the goal)`} value={money(payout.net_at_goal)} strong />
+      <Row label={`If all ${capacity} go`} value={money(payout.net_at_capacity)} strong />
+      <Row label={`The same ${goal} at your regular price`} value={money(payout.regular_net_at_goal)} />
     </View>
   );
 }

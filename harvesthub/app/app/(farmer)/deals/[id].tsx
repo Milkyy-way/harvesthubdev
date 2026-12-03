@@ -89,7 +89,7 @@ export default function DealScreen() {
   const publish = () =>
     Alert.alert(
       'Publish this deal?',
-      `${deal.payout.reserved_quantity} ${deal.unit} leave your regular stock. After this you can only lower the price, lower the goal or add shares.`,
+      `${deal.payout.reserved_quantity} ${deal.unit} leave your regular stock. After this you can only lower the price, lower the goal or add more.`,
       [
         { text: 'Not yet', style: 'cancel' },
         {
@@ -211,9 +211,9 @@ export default function DealScreen() {
         ) : null}
 
         {deal.waitlist_count > 0 ? <Row label="On the waitlist" value={String(deal.waitlist_count)} /> : null}
-        <Row label="Households to unlock" value={String(deal.goal)} />
-        <Row label="Shares available" value={String(deal.capacity)} />
-        <Row label="Each household may claim" value={String(deal.max_units)} />
+        <Row label="Customers needed" value={String(deal.goal)} />
+        <Row label="Most you can supply" value={String(deal.capacity)} />
+        <Row label="Limit per customer" value={String(deal.max_units)} />
         {deal.reserved_quantity > 0 ? <Row label="Set aside from stock" value={`${deal.reserved_quantity} ${deal.unit}`} /> : null}
         {deal.member_opens_at ? <Row label="Members from" value={when(deal.member_opens_at)} /> : null}
         {deal.public_opens_at ? <Row label="Everyone from" value={when(deal.public_opens_at)} /> : null}
@@ -244,7 +244,7 @@ export default function DealScreen() {
         {open ? (
           <>
             <Text style={styles.sectionTitle}>Change the deal</Text>
-            <Text style={styles.caption}>You can lower the price, lower the goal or add shares. Nothing can go the other way.</Text>
+            <Text style={styles.caption}>You can lower the price, lower the goal or add more. Nothing can go the other way.</Text>
             <View style={styles.row}>
               <View style={styles.flex1}>
                 <Text style={styles.fieldLabel}>Price ($ / {deal.unit})</Text>
@@ -255,7 +255,7 @@ export default function DealScreen() {
                 <TextField value={goal} onChangeText={setGoal} keyboardType="number-pad" />
               </View>
               <View style={styles.flex1}>
-                <Text style={styles.fieldLabel}>Shares</Text>
+                <Text style={styles.fieldLabel}>Most you can supply</Text>
                 <TextField value={capacity} onChangeText={setCapacity} keyboardType="number-pad" />
               </View>
             </View>

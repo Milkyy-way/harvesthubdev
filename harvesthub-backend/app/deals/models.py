@@ -127,3 +127,28 @@ class FarmFollow(Base):
     customer_id = Column(UUID(as_uuid=True), primary_key=True)
     farmer_id = Column(UUID(as_uuid=True), primary_key=True)
     created_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow)
+
+
+class GroupDealAlert(Base):
+    """Who should hear about a new deal near them, and when they did (0045).
+    At most one deal alert a day per customer: the rest wait here and go
+    out together."""
+
+    __tablename__ = "group_deal_alerts"
+
+    deal_id = Column(UUID(as_uuid=True), primary_key=True)
+    customer_id = Column(UUID(as_uuid=True), primary_key=True)
+    created_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow)
+    sent_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class GroupDealReminder(Base):
+    """"Remind me when it opens": a customer without Harvest Pass, during the
+    members' first 24 hours (0045)."""
+
+    __tablename__ = "group_deal_reminders"
+
+    deal_id = Column(UUID(as_uuid=True), primary_key=True)
+    customer_id = Column(UUID(as_uuid=True), primary_key=True)
+    created_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow)
+    sent_at = Column(TIMESTAMP(timezone=True), nullable=True)

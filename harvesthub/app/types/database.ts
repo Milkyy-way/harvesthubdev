@@ -192,6 +192,8 @@ export interface FarmerDetail {
   years_in_operation: number | null;
   certifications: PublicCertification[];
   promotions?: FarmPromo[]; // codes the farm chose to show, that work now
+  // "Tue–Sat 9 AM–5 PM"; null when the farm takes no pickup orders yet (2026-12-02).
+  pickup_hours?: string | null;
 }
 
 // A code on the farm page — FarmPromoOut (harvesthub-backend/app/promotions/schemas.py).

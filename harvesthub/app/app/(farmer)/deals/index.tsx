@@ -66,7 +66,7 @@ export default function DealsScreen() {
         ListHeaderComponent={
           <>
             <Text style={styles.intro}>
-              Set a lower price that unlocks only if enough households join by a deadline. Nobody pays unless the goal is reached.
+              Set a lower price that customers get only if enough of them join before it closes. Nobody pays unless the goal is reached.
             </Text>
             <Pressable style={styles.newButton} onPress={() => router.push('/(farmer)/deals/new' as Href)}>
               <MaterialIcons name="add" size={18} color={colors.white} />
@@ -77,7 +77,7 @@ export default function DealsScreen() {
               <View style={styles.record}>
                 <Text style={styles.recordTitle}>Your record</Text>
                 <Text style={styles.recordLine}>
-                  {record.deals_unlocked} unlocked · {record.deals_expired} missed · {record.deals_cancelled} cancelled
+                  {record.deals_unlocked} reached the goal · {record.deals_expired} missed · {record.deals_cancelled} cancelled
                   {record.orders_not_filled > 0 ? ` · ${record.orders_not_filled} orders not filled` : ''}
                 </Text>
                 {record.tip ? <Text style={styles.recordTip}>{record.tip}</Text> : null}

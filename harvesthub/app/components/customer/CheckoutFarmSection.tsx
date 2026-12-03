@@ -40,12 +40,19 @@ export function CheckoutFarmSection({
         />
         <Text style={styles.fulfillmentText} numberOfLines={2}>
           {group.fulfillment_method === 'pickup'
-            ? `Pickup at the farm${pickupWhere ? ` in ${pickupWhere}` : ''}. The address comes with your order.`
+            ? `Pickup ${group.pickup_window_label ?? ''} at the farm${pickupWhere ? ` in ${pickupWhere}` : ''}. The address comes with your order.`.replace('Pickup  at', 'Pickup at')
             : group.pod_name
               ? `Delivery ${group.delivery_window_label ?? ''} to ${group.pod_name}'s drop point: ${group.delivery_address_line ?? ''}`
               : `Delivery ${group.delivery_window_label ?? ''} to ${group.delivery_address_line || 'your address'}`}
         </Text>
       </View>
+
+      {group.fulfillment_method === 'pickup' && group.pickup_error ? (
+        <View style={styles.deliveryError}>
+          <MaterialIcons name="error-outline" size={16} color={colors.danger} />
+          <Text style={styles.deliveryErrorText}>{group.pickup_error} Go back to your cart to choose again.</Text>
+        </View>
+      ) : null}
 
       {group.delivery_error ? (
         <View style={styles.deliveryError}>

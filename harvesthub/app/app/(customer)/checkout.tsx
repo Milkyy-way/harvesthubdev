@@ -43,7 +43,9 @@ export default function CheckoutScreen() {
   paymentMethodRef.current = paymentMethod;
   const [placingOrder, setPlacingOrder] = useState(false);
   const deliveryProblem = preview?.groups.find((g) => g.delivery_error)?.delivery_error ?? null;
-  const canPlaceOrder = Boolean(paymentMethod) && !placingOrder && !deliveryProblem;
+  const pickupProblem =
+    preview?.groups.find((g) => g.fulfillment_method === 'pickup' && g.pickup_error)?.pickup_error ?? null;
+  const canPlaceOrder = Boolean(paymentMethod) && !placingOrder && !deliveryProblem && !pickupProblem;
   // A pod order saves a card, and is charged once at the farm's cutoff.
   const podGroup = preview?.groups.find((g) => g.pod_id) ?? null;
 
@@ -62,6 +64,7 @@ export default function CheckoutScreen() {
             promo_code: promoOverrides[farmerId] ?? null,
             delivery_starts_at: fulfillmentByFarm[farmerId]?.deliverySlot ?? null,
             pod_id: fulfillmentByFarm[farmerId]?.method === 'delivery' ? (fulfillmentByFarm[farmerId]?.podId ?? null) : null,
+            pickup_starts_at: fulfillmentByFarm[farmerId]?.method !== 'delivery' ? (fulfillmentByFarm[farmerId]?.pickupSlot ?? null) : null,
           })),
           payment_method: paymentMethodRef.current ?? 'card',
         })
@@ -144,6 +147,7 @@ export default function CheckoutScreen() {
         fulfillment_method: fulfillment?.method ?? 'pickup',
         delivery_starts_at: fulfillment?.method === 'delivery' ? fulfillment.deliverySlot : null,
         pod_id: fulfillment?.method === 'delivery' ? fulfillment.podId : null,
+        pickup_starts_at: fulfillment?.method !== 'delivery' ? (fulfillment?.pickupSlot ?? null) : null,
         promo_code: appliedPromoCodes[farmerId] ?? null,
       };
     }),
@@ -281,7 +285,7 @@ export default function CheckoutScreen() {
               <ActivityIndicator size="small" color={colors.white} />
             ) : (
               <Text style={styles.placeOrderText}>
-                {deliveryProblem ? 'Fix the delivery above' : !paymentMethod ? 'Select a payment method' : podGroup ? 'Place Order, Pay Later' : 'Place Order'}
+                {deliveryProblem ? 'Fix the delivery above' : pickupProblem ? 'Choose a pickup time in your cart' : !paymentMethod ? 'Select a payment method' : podGroup ? 'Place Order, Pay Later' : 'Place Order'}
               </Text>
             )}
           </Pressable>

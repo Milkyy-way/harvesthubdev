@@ -55,7 +55,7 @@ export function DealsList({ deals, onOpen }: Props) {
             style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             onPress={() => onOpen(deal)}
             accessibilityRole="button"
-            accessibilityLabel={`${deal.product_name} deal, ${DEAL_STATUS_LABELS[deal.status]}, ${deal.households} of ${deal.goal} households. ${whereItStands(deal)}`}
+            accessibilityLabel={`${deal.product_name} deal, ${DEAL_STATUS_LABELS[deal.status]}, ${deal.households} of ${deal.goal} customers. ${whereItStands(deal)}`}
           >
             {deal.image_url ? (
               <Image source={{ uri: deal.image_url }} style={styles.photo} contentFit="cover" />

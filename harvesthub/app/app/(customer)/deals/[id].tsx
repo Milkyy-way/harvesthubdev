@@ -13,6 +13,7 @@ import { APP_SHARE_URL } from '../../../constants/legal';
 import { ALMOST_THERE, DealProgressBar } from '../../../components/customer/DealProgressBar';
 import { FollowFarmButton } from '../../../components/customer/FollowFarmButton';
 import { timeLeft, type CustomerDeal, type DealQuote } from '../../../types/deals';
+import { OneTimeTip } from '../../../components/customer/OneTimeTip';
 
 const when = (iso: string) =>
   `${new Date(iso).toLocaleString('en-US', {
@@ -106,37 +107,37 @@ export default function CustomerDealScreen() {
   const headline = deal.filled_by_members
     ? 'Filled by members'
     : deal.status === 'full'
-      ? `All ${deal.capacity} shares claimed`
+      ? `All ${deal.capacity} taken`
       : deal.status === 'goal_met'
-        ? `Unlocked · ${money(deal.share_price)}`
+        ? `Goal reached · ${money(deal.share_price)}`
         : deal.status === 'unlocked'
-          ? 'It unlocked!'
+          ? 'It worked! You get the deal price'
           : deal.status === 'expired'
-            ? `Didn't reach ${deal.goal} households`
+            ? `Didn't reach ${deal.goal} customers`
             : deal.status === 'cancelled'
               ? 'The farm cancelled this deal'
               : deal.status === 'closing'
                 ? 'Closing now'
                 : almost
-                  ? `Just ${left} more to unlock`
-                  : `${deal.households} of ${deal.goal} households`;
+                  ? `Just ${left} more to reach the goal`
+                  : `${deal.households} of ${deal.goal} customers joined`;
   const subline = inEarlyAccess
     ? `Members joining now · open to everyone in ${timeLeft(deal.public_opens_at, true)}`
     : deal.status === 'goal_met'
-      ? `${sharesLeft} of ${deal.capacity} shares left · charged at close`
+      ? `${sharesLeft} of ${deal.capacity} left · charged when it closes`
       : deal.status === 'expired'
         ? 'The deal expired. No one was charged.'
         : deal.status === 'live' && !almost
           ? `${left} more to unlock ${money(deal.share_price)}`
           : deal.status === 'live'
-            ? `${deal.households} of ${deal.goal} households have joined`
+            ? `${deal.households} of ${deal.goal} customers have joined`
             : null;
 
   const shareDeal = () => {
     Share.share({
       message: `Join me on this group deal: ${deal.product_name} from ${deal.farm_name}, ${money(deal.share_price)} instead of ${money(
         deal.regular_share_price
-      )} if ${deal.goal} households join. Find it in the HarvestHub app.\n\n${APP_SHARE_URL}`,
+      )} if ${deal.goal} customers join. Find it in the HarvestHub app.\n\n${APP_SHARE_URL}`,
     }).catch((err) => console.warn('Share failed:', err));
   };
 
@@ -193,6 +194,22 @@ export default function CustomerDealScreen() {
       load();
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Remind me when it opens": while members have it to themselves.
+  const toggleReminder = async () => {
+    setBusy(true);
+    try {
+      const res = deal?.reminder_set
+        ? await apiClient.delete<CustomerDeal>(`/deals/${id}/remind`)
+        : await apiClient.post<CustomerDeal>(`/deals/${id}/remind`);
+      setDeal(res.data);
+    } catch (err) {
+      Alert.alert("Couldn't set the reminder", apiErrorMessage(err, 'Please try again.'));
+      load();
     } finally {
       setBusy(false);
     }
@@ -271,6 +288,10 @@ export default function CustomerDealScreen() {
           </View>
         )}
 
+        <OneTimeTip
+          id="deal"
+          text="If enough customers join before it closes, everyone pays the deal price. Your card is only charged if it reaches the goal."
+        />
         {inEarlyAccess ? <Text style={styles.eyebrow}>Members only · 24 h head start</Text> : <Text style={styles.eyebrow}>Group deal</Text>}
         <Text style={styles.title}>{deal.product_name}</Text>
         <Pressable onPress={() => router.push({ pathname: '/(customer)/farmer/[id]', params: { id: deal.farmer_id } })}>
@@ -394,21 +415,48 @@ export default function CustomerDealScreen() {
         ) : null}
 
         {needsPass && !commit ? (
+          // Members have the first 24 hours (UX 2026-12-02): show what's
+          // happening, when it opens to them, and how to join now.
           <View style={styles.inBox}>
-            <Text style={styles.inTitle}>Harvest Pass members join first</Text>
-            <Text style={styles.inBody}>Everyone else can join on {when(deal.public_opens_at)}, if there are shares left.</Text>
+            <Text style={styles.offerEyebrow}>MEMBERS ARE JOINING NOW</Text>
+            <Text style={styles.inTitle}>
+              {deal.households} joined · {sharesLeft} of {deal.capacity} left
+            </Text>
+            <Text style={styles.inBody}>
+              It opens to everyone in {timeLeft(deal.public_opens_at, true)} ({when(deal.public_opens_at)}), if members
+              haven&apos;t taken them all. With Harvest Pass you can join now.
+            </Text>
             {deal.free_month_available ? (
               <>
                 <Pressable style={[styles.primary, busy && styles.disabled]} onPress={startFreeMonth} disabled={busy}>
-                  {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryText}>Start free month</Text>}
+                  {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryText}>Start free month and join now</Text>}
                 </Pressable>
                 <Text style={styles.inFine}>No card needed for your free month.</Text>
               </>
             ) : (
               <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass')}>
-                <Text style={styles.primaryText}>Subscribe to join early</Text>
+                <Text style={styles.primaryText}>Get Harvest Pass and join now</Text>
               </Pressable>
             )}
+            <Pressable style={styles.remind} onPress={toggleReminder} disabled={busy} accessibilityRole="button">
+              <MaterialIcons name={deal.reminder_set ? 'notifications-active' : 'notifications-none'} size={17} color={colors.primary} />
+              <Text style={styles.remindText}>
+                {deal.reminder_set ? "We'll remind you when it opens · Undo" : 'Remind me when it opens'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {deal.filled_by_members && !deal.is_member && !commit ? (
+          <View style={styles.inBox}>
+            <Text style={styles.inTitle}>Members took every share</Text>
+            <Text style={styles.inBody}>
+              Harvest Pass members get the first 24 hours of every group deal, and this one filled before it opened to
+              everyone. With Harvest Pass you&apos;d get first pick next time.
+            </Text>
+            <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass')}>
+              <Text style={styles.primaryText}>See Harvest Pass</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -416,7 +464,7 @@ export default function CustomerDealScreen() {
           <View style={styles.inBox}>
             <Text style={styles.inTitle}>Join the waitlist</Text>
             <Text style={styles.inBody}>
-              If someone withdraws, the next household in line gets 2 hours to claim the share. No card is needed for this.
+              If someone drops out, the next person in line gets 2 hours to take their place. No card is needed for this.
             </Text>
             <Pressable style={[styles.primary, busy && styles.disabled]} onPress={joinWaitlist} disabled={busy}>
               {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryText}>Join waitlist</Text>}
@@ -427,7 +475,7 @@ export default function CustomerDealScreen() {
         {deal.waitlist && !heldForMe ? (
           <View style={styles.inBox}>
             <Text style={styles.inTitle}>You&apos;re number {deal.waitlist.position} on the waitlist</Text>
-            <Text style={styles.inBody}>We&apos;ll tell you if a share opens up. You&apos;d have 2 hours to claim it.</Text>
+            <Text style={styles.inBody}>We&apos;ll tell you if a spot opens up. You&apos;d have 2 hours to take it.</Text>
             <Pressable style={styles.secondary} onPress={leaveWaitlist} disabled={busy}>
               <Text style={styles.dangerText}>Leave the waitlist</Text>
             </Pressable>
@@ -437,7 +485,7 @@ export default function CustomerDealScreen() {
         {heldForMe?.offer_expires_at ? (
           <View style={styles.offerBox}>
             <Text style={styles.offerEyebrow}>HELD FOR YOU · until {when(heldForMe.offer_expires_at)}</Text>
-            <Text style={styles.inTitle}>A share opened up</Text>
+            <Text style={styles.inTitle}>A spot opened up</Text>
             <Text style={styles.inBody}>Commit below to claim it. After that time it goes to the next household.</Text>
             <Pressable style={styles.secondary} onPress={leaveWaitlist} disabled={busy}>
               <Text style={styles.dangerText}>No thanks</Text>
@@ -578,6 +626,8 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 }
 
 const styles = StyleSheet.create({
+  remind: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: spacing.sm, marginTop: spacing.xs },
+  remindText: { fontSize: 14, fontWeight: '700', color: colors.primary },
   container: { flex: 1, backgroundColor: colors.background },
   center: { alignItems: 'center', justifyContent: 'center' },
   header: {

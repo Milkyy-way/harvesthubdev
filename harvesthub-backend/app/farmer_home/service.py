@@ -19,12 +19,16 @@ from app.deals import service as deals_service
 from app.delivery import service as delivery_service
 from app.farmer_home import stock
 from app.orders.models import StoreOrder
+from app.pickup import hours as pickup_hours
 from app.pickup.rules import LATE_CONFIRM, NOT_READY_LIMIT
 from app.products.models import Product
 
 URGENT, WARN, INFO = "urgent", "warn", "info"
 # Warn a while before a pickup order becomes cancellable by the customer.
 PACK_SOON = NOT_READY_LIMIT - timedelta(hours=4)
+# A pickup the customer chose a time for (2026-12-02): "pack now" this long
+# before that time starts.
+PACK_BEFORE_PICKUP = timedelta(hours=2)
 OPEN_DEALS = ("scheduled", "early_access", "live", "goal_met", "full", "closing")
 
 
@@ -83,8 +87,17 @@ def _orders(db: Session, farmer_id, now: datetime) -> dict:
     ends = sorted(_aware(so.pickup_ends_at) for so in ready if so.pickup_ends_at and _aware(so.pickup_ends_at) > now)
     late_pickups = [
         so for so in to_prepare
-        if so.fulfillment_method == "pickup" and now - _aware(so.released_to_farmer_at) >= PACK_SOON
+        if so.fulfillment_method == "pickup"
+        and (
+            _aware(so.pickup_starts_at) - now <= PACK_BEFORE_PICKUP
+            if so.pickup_starts_at is not None
+            else now - _aware(so.released_to_farmer_at) >= PACK_SOON
+        )
     ]
+    upcoming = sorted(
+        _aware(so.pickup_starts_at) for so in to_prepare
+        if so.fulfillment_method == "pickup" and so.pickup_starts_at is not None and so not in late_pickups
+    )
     missed = [so for so in rows if so.status == "not_picked" and so.not_picked_at and now - _aware(so.not_picked_at) < LATE_CONFIRM]
     oldest = min((_aware(so.released_to_farmer_at) for so in to_prepare), default=None)
     return {
@@ -96,6 +109,7 @@ def _orders(db: Session, farmer_id, now: datetime) -> dict:
         "next_pickup_ends_at": ends[0].isoformat() if ends else None,
         # For "Needs you now", not sent to the app as is:
         "_late_pickups": late_pickups,
+        "_next_pickup_starts": upcoming[0] if upcoming else None,
         "_ending_soon": [e for e in ends if e - now <= timedelta(hours=1)],
         "_missed": missed,
     }
@@ -140,7 +154,9 @@ def _deals(db: Session, farmer_id, now: datetime) -> list[dict]:
     return keep
 
 
-def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[dict], now: datetime) -> list[dict]:
+def _attention(
+    orders: dict, runs: list[dict], items: list[dict], deals: list[dict], now: datetime, has_pickup_hours: bool = True
+) -> list[dict]:
     out = []
 
     def add(priority, tone, title, body, screen, **params):
@@ -148,9 +164,26 @@ def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[di
 
     if not items:
         add(1, URGENT, "Add your first product", "Customers can see your farm once it has something to sell.", "new_product")
+    if not has_pickup_hours:
+        # The user's choice (2026-12-02): no pickup orders until it's set.
+        add(
+            2, URGENT, "Set your pickup hours",
+            "Customers choose a pickup time from your hours when they order. Until you set them, nobody can order pickup from you.",
+            "pickup_hours",
+        )
 
     late = orders["_late_pickups"]
-    if late:
+    timed = sorted(_aware(so.pickup_starts_at) for so in late if so.pickup_starts_at is not None)
+    if timed:
+        # Customers chose these times: pack them before they start.
+        first, ends = timed[0], min(_aware(so.pickup_ends_at) for so in late if so.pickup_ends_at is not None)
+        when = f"The first pickup is {_day_and_clock(first, now)}" if first > now else "Customers can come now"
+        add(
+            5, URGENT, f"Pack {len(late)} order{_s(len(late))} now",
+            f"{when}. Mark each one ready once it's packed. If one isn't ready by {_clock(ends)}, the customer can cancel it.",
+            "orders", view="to_prepare",
+        )
+    elif late:
         oldest = min(_aware(so.released_to_farmer_at) for so in late)
         first = oldest + NOT_READY_LIMIT
         # Past the limit the customer can already cancel: say so, not a time
@@ -167,12 +200,14 @@ def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[di
         )
     others = orders["to_prepare"] - len(late)
     if others > 0:
+        nxt = orders["_next_pickup_starts"]
         since = datetime.fromisoformat(orders["oldest_waiting_since"])
-        add(
-            20, WARN, f"{others} order{_s(others)} to pack",
-            f"The oldest came in {_day_and_clock(since, now)}. Mark each one ready once it's packed.".replace("came in today at", "came in at"),
-            "orders", view="to_prepare",
+        body = (
+            f"The next pickup is {_day_and_clock(nxt, now)}. Mark each one ready once it's packed."
+            if nxt
+            else f"The oldest came in {_day_and_clock(since, now)}. Mark each one ready once it's packed.".replace("came in today at", "came in at")
         )
+        add(20, WARN, f"{others} order{_s(others)} to pack", body, "orders", view="to_prepare")
 
     out_of_stock = [i for i in items if i["is_active"] and i["level"] == stock.OUT]
     if out_of_stock:
@@ -215,13 +250,13 @@ def _attention(orders: dict, runs: list[dict], items: list[dict], deals: list[di
         if d["status"] in ("early_access", "live") and deadline and deadline - now <= timedelta(hours=24) and d["households"] < d["goal"]:
             add(
                 24, WARN, f"{name} deal closes in {_hours_left(deadline, now)}",
-                f"{d['households']} of {d['goal']} households. You can lower the goal{' or extend it once' if d['can_extend'] else ''}.",
+                f"{d['households']} of {d['goal']} customers. You can lower the goal{' or extend it once' if d['can_extend'] else ''}.",
                 "deal", id=d["id"],
             )
         elif d["status"] == "unlocked":
-            add(28, INFO, f"{name} deal unlocked", f"{d['households_paid']} of {d['households']} households paid. Their orders are in your Orders tab.", "deal", id=d["id"])
+            add(28, INFO, f"{name} deal worked", f"{d['households_paid']} of {d['households']} customers paid. Their orders are in your Orders tab.", "deal", id=d["id"])
         elif d["status"] in ("goal_met", "full"):
-            add(45, INFO, f"{name} deal reached its goal", f"{d['households']} households so far. It closes {_day_and_clock(deadline, now)}." if deadline else f"{d['households']} households so far.", "deal", id=d["id"])
+            add(45, INFO, f"{name} deal reached its goal", f"{d['households']} customers so far. It closes {_day_and_clock(deadline, now)}." if deadline else f"{d['households']} customers so far.", "deal", id=d["id"])
         elif d["status"] == "draft":
             add(60, INFO, f"Your {name} deal is a draft", "Publish it when you're ready, and members can join first.", "deal", id=d["id"])
 
@@ -252,7 +287,7 @@ def build_home(db: Session, farmer_id) -> dict:
     runs = delivery_service.list_runs(db, farmer_id)["upcoming"]
     items = _stock(db, farmer_id)
     deals = _deals(db, farmer_id, now)
-    attention = _attention(orders, runs, items, deals, now)
+    attention = _attention(orders, runs, items, deals, now, pickup_hours.has_hours(db, farmer_id))
     return {
         "attention": attention,
         "orders": {k: v for k, v in orders.items() if not k.startswith("_")},

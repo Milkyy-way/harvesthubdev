@@ -149,6 +149,8 @@ class User:
         return self._token
 
     def call(self, method: str, path: str, body=None, params=None, expect=(200, 201, 204)):
+        if method == "POST" and path in ("/orders", "/checkout/preview") and isinstance(body, dict):
+            body = with_pickup_times(self, body)
         r = requests.request(
             method, f"{API}{path}", json=body, params=params, timeout=60,
             headers={"Authorization": f"Bearer {self.token}"},
@@ -165,6 +167,25 @@ class User:
 
     def post(self, path, body=None, **kw):
         return self.call("POST", path, body, **kw)[1]
+
+
+def with_pickup_times(user: "User", body: dict) -> dict:
+    """Pickup needs a time chosen at checkout (2026-12-02). A pickup group sent
+    without "pickup_starts_at" gets the farm's earliest one, as a customer in
+    the app would pick. Send the key (even as None) to test without a time."""
+    groups = body.get("groups") or []
+    missing = [g for g in groups if g.get("fulfillment_method") == "pickup" and "pickup_starts_at" not in g]
+    if not missing:
+        return body
+    _, options = user.call("GET", "/pickup/options", params={"farmer_ids": ",".join(g["farmer_id"] for g in missing)})
+    first = {f["farmer_id"]: (f["slots"][0]["starts_at"] if f["slots"] else None) for f in options["farms"]}
+    return {
+        **body,
+        "groups": [
+            {**g, "pickup_starts_at": first.get(g["farmer_id"])} if g.get("fulfillment_method") == "pickup" and "pickup_starts_at" not in g else g
+            for g in groups
+        ],
+    }
 
 
 class ApiError(Exception):

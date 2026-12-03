@@ -151,6 +151,8 @@ export interface CreateOrderGroup {
   // customer's saved address, or with pod_id to that pod's drop point.
   delivery_starts_at?: string | null;
   pod_id?: string | null;
+  // Pickup: the chosen time (PickupSlot.starts_at, GET /pickup/options).
+  pickup_starts_at?: string | null;
 }
 
 export interface CreateOrderRequest {

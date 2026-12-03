@@ -2,7 +2,7 @@ import { View, Text, Pressable, ActivityIndicator, Linking, StyleSheet } from 'r
 import { useRouter } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
-import { clock, dayAndClock } from '../../lib/pickupTime';
+import { clock, dayAndClock, pickupWindow as chosenWindow } from '../../lib/pickupTime';
 import type { FarmerOrder } from '../../types/farmer';
 
 type Props = {
@@ -74,6 +74,15 @@ export function FarmerOrderCard({ order, busy, onMarkReady, onHandOver, onCancel
             : 'Paid by card'}
         </Text>
       </View>
+
+      {!isDelivery && order.pickup_starts_at && order.pickup_ends_at && (order.status === 'paid' || order.status === 'pending_payment') ? (
+        <View style={styles.paymentRow}>
+          <MaterialIcons name="schedule" size={16} color={colors.primaryDark} />
+          <Text style={[styles.paymentText, styles.pickupTime]}>
+            Pickup {chosenWindow(order.pickup_starts_at, order.pickup_ends_at)}
+          </Text>
+        </View>
+      ) : null}
 
       {isDelivery && order.delivery_window_label ? (
         <View style={styles.paymentRow}>
@@ -184,6 +193,7 @@ function Line({ label, value, bold }: { label: string; value: string; bold?: boo
 }
 
 const styles = StyleSheet.create({
+  pickupTime: { fontWeight: '700', color: colors.primaryDark },
   flex1: { flex: 1 },
   card: {
     marginHorizontal: spacing.lg,

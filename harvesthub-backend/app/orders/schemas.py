@@ -20,6 +20,8 @@ class CreateOrderGroup(BaseModel):
     # pod_id, to that Neighborhood Pod's drop point.
     delivery_starts_at: Optional[str] = None
     pod_id: Optional[str] = None
+    # Pickup: the chosen time (GET /pickup/options slots[].starts_at).
+    pickup_starts_at: Optional[str] = None
 
 
 class CreateOrderRequest(BaseModel):

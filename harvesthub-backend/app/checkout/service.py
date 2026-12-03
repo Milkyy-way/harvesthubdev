@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy.orm import Session
 
 from app.cart.models import CartItem
@@ -9,6 +11,7 @@ from app.core.pricing import MEMBER_FREE_SERVICE_FEE_MIN_SUBTOTAL, SMALL_ORDER_F
 from app.core.tax import compute_item_tax
 from app.membership.service import has_member_benefits
 from app.delivery import service as delivery_service
+from app.pickup import hours as pickup_hours
 
 
 def _empty_preview(is_member: bool) -> dict:
@@ -46,6 +49,7 @@ def build_checkout_preview(
     $25. Paying at the farm (payment_method 'cash_on_pickup') takes the fee
     off as a discount, cash_discount."""
     is_member = has_member_benefits(db, customer_id)
+    now = datetime.now(timezone.utc)
     requested_farmer_ids = [g.farmer_id for g in groups]
     if not requested_farmer_ids:
         return _empty_preview(is_member)
@@ -118,6 +122,13 @@ def build_checkout_preview(
             else None
         )
         delivery_fee = delivery.get("delivery_fee", 0.0) if delivery else 0.0
+        # Pickup: a time the customer chose inside the farm's pickup hours
+        # (2026-12-02). The preview still prices it while none is chosen.
+        pickup = (
+            pickup_hours.check_slot(db, group.farmer_id, group.pickup_starts_at, now)
+            if group.fulfillment_method == "pickup"
+            else None
+        )
         fee = fee_by_group[id(group)]
         service_fee, member_savings = fee["service_fee"], fee["member_savings"]
         member_savings_total += member_savings
@@ -161,6 +172,10 @@ def build_checkout_preview(
                 "delivery_window_label": delivery.get("label") if delivery else None,
                 "delivery_address_line": delivery.get("address_line") if delivery else None,
                 "delivery_error": delivery.get("error") if delivery else None,
+                "pickup_starts_at": pickup.get("starts_at") if pickup else None,
+                "pickup_ends_at": pickup.get("ends_at") if pickup else None,
+                "pickup_window_label": pickup.get("label") if pickup else None,
+                "pickup_error": pickup.get("error") if pickup else None,
                 "pod_id": delivery.get("pod_id") if delivery else None,
                 "pod_name": delivery.get("pod_name") if delivery else None,
                 "pod_drop_version": delivery.get("pod_drop_version") if delivery else None,

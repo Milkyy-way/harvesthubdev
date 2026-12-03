@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -5,6 +6,7 @@ import { colors, spacing, radius } from '../../constants/theme';
 import { formatDistance } from './formatDistance';
 import type { FulfillmentMethod } from '../../types/checkout';
 import type { FarmDeliveryOption } from '../../types/delivery';
+import type { FarmPickupOption } from '../../types/pickup';
 
 type Props = {
   method: FulfillmentMethod | null;
@@ -20,6 +22,11 @@ type Props = {
   onSelectDeliverySlot: (startsAt: string) => void;
   podId: string | null;
   onSelectPod: (podId: string | null) => void;
+  // The farm's pickup times (2026-12-02): the customer picks one before
+  // paying, so they know when it'll be ready. null while loading.
+  pickup: FarmPickupOption | null;
+  pickupSlot: string | null;
+  onSelectPickupSlot: (startsAt: string) => void;
 };
 
 // Pickup, or — for farms that deliver — delivery in a window the farm offers,
@@ -35,8 +42,16 @@ export function FulfillmentSelector({
   onSelectDeliverySlot,
   podId,
   onSelectPod,
+  pickup,
+  pickupSlot,
+  onSelectPickupSlot,
 }: Props) {
   const router = useRouter();
+  const pickupSlots = pickup?.slots ?? [];
+  const pickupDays = Array.from(new Set(pickupSlots.map((s) => s.day)));
+  const chosenPickup = pickupSlots.find((s) => s.starts_at === pickupSlot) ?? null;
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const shownDay = pickedDay && pickupDays.includes(pickedDay) ? pickedDay : (chosenPickup?.day ?? pickupDays[0] ?? null);
   const offersDelivery = Boolean(delivery?.offers_delivery);
   const pods = delivery?.pods ?? [];
   const homeAvailable = Boolean(delivery?.available);
@@ -85,13 +100,62 @@ export function FulfillmentSelector({
       ) : null}
 
       {method === 'pickup' ? (
-        <View style={styles.box}>
-          <MaterialIcons name="place" size={16} color={colors.textMuted} />
-          <Text style={styles.boxText}>
-            {pickupTown ? `At the farm in ${pickupTown}` : 'At the farm'}
-            {distanceKm != null ? `, ${formatDistance(distanceKm)} away` : ''}. You&apos;ll get the address and directions once your
-            order is placed.
-          </Text>
+        <View>
+          <View style={styles.box}>
+            <MaterialIcons name="place" size={16} color={colors.textMuted} />
+            <Text style={styles.boxText}>
+              {pickupTown ? `At the farm in ${pickupTown}` : 'At the farm'}
+              {distanceKm != null ? `, ${formatDistance(distanceKm)} away` : ''}. You&apos;ll get the address and directions once your
+              order is placed.
+            </Text>
+          </View>
+          {pickup && !pickup.available ? (
+            <Text style={styles.unavailable}>{pickup.reason}</Text>
+          ) : pickup ? (
+            <>
+              <Text style={styles.slotLabel}>Choose a pickup time</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.slots}>
+                {pickupDays.map((day) => {
+                  const selected = day === shownDay;
+                  return (
+                    <Pressable
+                      key={day}
+                      style={[styles.dayChip, selected && styles.dayChipSelected]}
+                      onPress={() => setPickedDay(day)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                    >
+                      <Text style={[styles.dayChipText, selected && styles.slotTextSelected]}>{day}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <View style={styles.timeGrid}>
+                {pickupSlots
+                  .filter((s) => s.day === shownDay)
+                  .map((slot) => {
+                    const selected = slot.starts_at === pickupSlot;
+                    return (
+                      <Pressable
+                        key={slot.starts_at}
+                        style={[styles.slot, styles.timeChip, selected && styles.slotSelected]}
+                        onPress={() => onSelectPickupSlot(slot.starts_at)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`Pick up ${slot.day}, ${slot.time}`}
+                      >
+                        <Text style={[styles.slotDay, selected && styles.slotTextSelected]}>{slot.time}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+              <Text style={styles.fine}>
+                {chosenPickup
+                  ? `Ready for you ${chosenPickup.day.toLowerCase().startsWith('to') ? chosenPickup.day.toLowerCase() : chosenPickup.day}, ${chosenPickup.time}. You'll get a pickup code when it's packed.`
+                  : `The farm needs about ${pickup.prep_hours} hour${pickup.prep_hours === 1 ? '' : 's'} to pack an order.${pickup.hours_summary ? ` Pickup hours: ${pickup.hours_summary}.` : ''}`}
+              </Text>
+            </>
+          ) : null}
         </View>
       ) : method === 'delivery' && delivery ? (
         <View>
@@ -292,5 +356,18 @@ const styles = StyleSheet.create({
   slotDay: { fontSize: 12.5, fontWeight: '700', color: colors.text },
   slotTime: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
   slotTextSelected: { color: colors.white },
+  dayChip: {
+    borderRadius: radius.pill,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  dayChipSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
+  dayChipText: { fontSize: 12.5, fontWeight: '700', color: colors.text },
+  timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
+  timeChip: { minWidth: 96 },
+  unavailable: { fontSize: 12.5, color: colors.danger, marginTop: spacing.xs },
   fine: { fontSize: 11.5, color: colors.textMuted, marginTop: spacing.xs },
 });

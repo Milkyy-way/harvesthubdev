@@ -7,15 +7,17 @@ export type FulfillmentMethod = 'pickup' | 'delivery';
 
 // Deliveries go to the customer's saved address (Edit Profile) or, with podId,
 // their Neighborhood Pod's drop point; either way the window is chosen too.
+// Pickup needs a pickup time chosen from the farm's hours (2026-12-02).
 export interface FarmFulfillment {
   method: FulfillmentMethod | null;
   deliverySlot: string | null; // DeliverySlot.starts_at
   podId: string | null;
+  pickupSlot: string | null; // PickupSlot.starts_at
 }
 
 export function isFulfillmentReady(fulfillment: FarmFulfillment | undefined): boolean {
   if (!fulfillment?.method) return false;
-  return fulfillment.method === 'pickup' || Boolean(fulfillment.deliverySlot);
+  return fulfillment.method === 'pickup' ? Boolean(fulfillment.pickupSlot) : Boolean(fulfillment.deliverySlot);
 }
 
 // Matches CheckoutLineItemOut/CheckoutGroupOut/CheckoutPreviewResponse
@@ -49,6 +51,9 @@ export interface CheckoutGroup {
   delivery_window_label: string | null;
   delivery_address_line: string | null;
   delivery_error: string | null;
+  // Pickup: the chosen time, or why the order can't be placed yet.
+  pickup_window_label?: string | null;
+  pickup_error?: string | null;
   pod_id: string | null;
   pod_name: string | null;
   pod_savings: number; // the most the pod can save against home delivery

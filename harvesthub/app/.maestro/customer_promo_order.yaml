@@ -42,6 +42,12 @@ appId: com.harvesthubmarket.app
 # address waits until the order is placed, and one farm means plain "Checkout".
 - tapOn: "Pickup.*"
 - assertVisible: ".*address and directions once your order is placed.*"
+# 2026-12-02: a pickup time is chosen before checkout.
+- assertVisible: "Choose a pickup time"
+- tapOn:
+    text: "Pick up .*"
+    index: 0
+- assertVisible: "Ready for you .*"
 - assertNotVisible: "Place Order Separately"
 - tapOn: "Checkout"
 

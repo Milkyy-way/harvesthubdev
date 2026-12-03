@@ -1,6 +1,7 @@
 # A farmer sees a paid order (placed by run_ui.py) with the customer's name and
-# phone and the earnings at 10%, and marks it ready for pickup now (2026-11-20:
-# "Ready now" or "from a later time", and the customer gets a code).
+# phone and the earnings at 10%, and marks it ready for pickup. Since
+# 2026-12-02 the customer chose a pickup time at checkout, so the card shows it
+# and the sheet confirms it (no "Ready now / from a later time" choice).
 # Pass EMAIL, PASSWORD, CUSTOMER (the customer's name) and EARNINGS (like "\\$5\\.85").
 appId: com.harvesthubmarket.app
 ---
@@ -13,12 +14,13 @@ appId: com.harvesthubmarket.app
 - assertVisible: "Paid by card"
 - assertVisible: "Your earnings \\(est\\.\\)"
 - assertVisible: ${EARNINGS}
+- assertVisible: "Pickup .*"
 - tapOn: "Mark ready for pickup"
 - extendedWaitUntil:
     visible: "Ready for pickup\\?"
     timeout: 10000
-- assertVisible: "Ready now"
-- assertVisible: "Ready from a later time"
+- assertVisible: ".*They get a 4-digit code now.*"
+- assertNotVisible: "Ready from a later time"
 - tapOn: "Mark ready"
 - extendedWaitUntil:
     visible: "Nothing in .To prepare."

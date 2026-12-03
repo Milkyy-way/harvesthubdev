@@ -11,22 +11,25 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useCheckoutDraft } from '../../contexts/CheckoutDraftContext';
 import { CartFarmSection } from '../../components/customer/CartFarmSection';
 import { CartPassNote } from '../../components/customer/CartPassNote';
+import { OneTimeTip } from '../../components/customer/OneTimeTip';
 import type { MembershipOverview } from '../../types/membership';
 import { isFulfillmentReady } from '../../types/checkout';
 import type { CartActionResponse, CartSummary } from '../../types/database';
 import type { FarmDeliveryOption } from '../../types/delivery';
+import type { FarmPickupOption } from '../../types/pickup';
 
 export default function CartScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { customerProfile } = useAuth();
-  const { fulfillmentByFarm, ensureFarm, setMethod, setDeliverySlot, setPod } = useCheckoutDraft();
+  const { fulfillmentByFarm, ensureFarm, setMethod, setDeliverySlot, setPod, setPickupSlot } = useCheckoutDraft();
 
   const [cart, setCart] = useState<CartSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pendingProductId, setPendingProductId] = useState<string | null>(null);
   const [deliveryByFarm, setDeliveryByFarm] = useState<Record<string, FarmDeliveryOption>>({});
+  const [pickupByFarm, setPickupByFarm] = useState<Record<string, FarmPickupOption>>({});
   const [pass, setPass] = useState<MembershipOverview | null>(null);
 
   const loadCart = useCallback(() => {
@@ -64,6 +67,27 @@ export default function CartScreen() {
       .then((res) => setDeliveryByFarm(Object.fromEntries(res.data.farms.map((f) => [f.farmer_id, f]))))
       .catch((err) => console.warn('Could not load delivery options:', err));
   }, [farmIdsKey, addressKey]);
+
+  // Each farm's pickup times (2026-12-02). Asked again each time the cart
+  // opens, since the earliest times pass as the day goes on.
+  const loadPickup = useCallback(() => {
+    if (!farmIdsKey) return;
+    apiClient
+      .get<{ farms: FarmPickupOption[] }>('/pickup/options', { params: { farmer_ids: farmIdsKey } })
+      .then((res) => setPickupByFarm(Object.fromEntries(res.data.farms.map((f) => [f.farmer_id, f]))))
+      .catch((err) => console.warn('Could not load pickup times:', err));
+  }, [farmIdsKey]);
+  useEffect(loadPickup, [loadPickup]);
+  useFocusEffect(loadPickup);
+
+  // A chosen pickup time that has gone (it's too soon now, or the farm
+  // changed its hours) is cleared, so the customer picks again.
+  useEffect(() => {
+    for (const [farmerId, option] of Object.entries(pickupByFarm)) {
+      const slot = fulfillmentByFarm[farmerId]?.pickupSlot;
+      if (slot && !option.slots.some((s) => s.starts_at === slot)) setPickupSlot(farmerId, null);
+    }
+  }, [pickupByFarm, fulfillmentByFarm, setPickupSlot]);
 
   // A farm that can't deliver here anymore (address changed, window gone)
   // falls back to pickup rather than leaving a choice that can't be placed.
@@ -186,12 +210,19 @@ export default function CartScreen() {
         style={styles.list}
         contentContainerStyle={cart?.farms.length ? styles.listContent : styles.emptyContent}
         ListHeaderComponent={
-          cart && cart.farms.length > 1 ? (
-            <MultiFarmNote
-              farmCount={cart.farms.length}
-              deliveryCount={cart.farms.filter((f) => fulfillmentByFarm[f.farmer_id]?.method === 'delivery').length}
+          <>
+            <OneTimeTip
+              id="cart"
+              show={Boolean(cart && cart.farms.length > 0)}
+              text="Pickup is at the farm. Choose a time below, and you'll get a 4-digit code to show when it's packed."
             />
-          ) : null
+            {cart && cart.farms.length > 1 ? (
+              <MultiFarmNote
+                farmCount={cart.farms.length}
+                deliveryCount={cart.farms.filter((f) => fulfillmentByFarm[f.farmer_id]?.method === 'delivery').length}
+              />
+            ) : null}
+          </>
         }
         renderItem={({ item: farm }) => (
           <CartFarmSection
@@ -213,6 +244,9 @@ export default function CartScreen() {
             onSelectDeliverySlot={(startsAt) => setDeliverySlot(farm.farmer_id, startsAt)}
             podId={fulfillmentByFarm[farm.farmer_id]?.podId ?? null}
             onSelectPod={(podId) => setPod(farm.farmer_id, podId)}
+            pickup={pickupByFarm[farm.farmer_id] ?? null}
+            pickupSlot={fulfillmentByFarm[farm.farmer_id]?.pickupSlot ?? null}
+            onSelectPickupSlot={(startsAt) => setPickupSlot(farm.farmer_id, startsAt)}
             readyToPlaceSeparately={(cart?.farms.length ?? 0) > 1 && isFulfillmentReady(fulfillmentByFarm[farm.farmer_id])}
             onPlaceOrderSeparately={() => goToCheckout([farm.farmer_id])}
           />
@@ -248,8 +282,8 @@ export default function CartScreen() {
                     ? 'Checkout at Once'
                     : 'Checkout'
                   : cart.farms.length > 1
-                    ? 'Choose pickup, or a delivery time, for each farm'
-                    : 'Choose pickup, or a delivery time'}
+                    ? 'Choose a pickup or delivery time for each farm'
+                    : 'Choose a pickup or delivery time'}
             </Text>
           </Pressable>
         </View>

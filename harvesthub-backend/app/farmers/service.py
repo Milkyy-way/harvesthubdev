@@ -14,6 +14,7 @@ from app.products.models import Product
 from app.categories.models import Category
 from app.ratings import service as ratings_service
 from app.promotions import service as promotions_service
+from app.pickup import hours as pickup_hours
 
 # Spotlight ranking weights — a placeholder blend, not a researched
 # formula: rating matters slightly more than raw proximity (a spotlight is
@@ -291,4 +292,5 @@ def get_farmer_detail(
             {"cert_type": c.cert_type, "cert_name": c.cert_name} for c in certifications
         ],
         "promotions": promotions_service.visible_on_farm_page(db, farmer.id),
+        "pickup_hours": pickup_hours.get_settings(db, farmer.id)["summary"],
     }

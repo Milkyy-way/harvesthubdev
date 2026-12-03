@@ -38,6 +38,7 @@ from app.deals.models import (
     FarmFollow,
     GroupCommit,
     GroupDeal,
+    GroupDealReminder,
     GroupWaitlist,
 )
 from app.deals.schemas import DealJoinIn, DealQuoteIn
@@ -443,7 +444,23 @@ def get_deal(db: Session, customer: CustomerProfile, deal_id: str) -> dict:
         and (service.current_status(deal, now) != "early_access" or is_member)
         and _household_taken(db, deal, customer) is None,
         "following_farm": is_following(db, customer.id, str(deal.farmer_id)),
+        "reminder_set": db.get(GroupDealReminder, (deal.id, customer.id)) is not None,
     }
+
+
+def set_reminder(db: Session, customer: CustomerProfile, deal_id: str, on: bool) -> dict:
+    """"Remind me when it opens", for a customer without Harvest Pass while
+    members have the deal to themselves (app/deals/alerts.py sends it)."""
+    deal = deal_or_404(db, deal_id)
+    if on and service.current_status(deal, service.now()) not in ("scheduled", "early_access"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This deal is already open to everyone.")
+    row = db.get(GroupDealReminder, (deal.id, customer.id))
+    if on and row is None:
+        db.add(GroupDealReminder(deal_id=deal.id, customer_id=customer.id))
+    elif not on and row is not None:
+        db.delete(row)
+    db.commit()
+    return get_deal(db, customer, deal_id)
 
 
 def quote(db: Session, customer: CustomerProfile, deal_id: str, payload: DealQuoteIn) -> dict:

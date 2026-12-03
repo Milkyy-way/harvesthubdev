@@ -28,6 +28,9 @@ class NotificationSettings(Base):
     sms_enabled = Column(Boolean, nullable=False, default=False)
     # When they turned text messages on — the record of their consent.
     sms_consented_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    # "Tell me about group deals near me" (0045): None = not asked yet. Apple
+    # only allows promotional pushes to people who said yes.
+    deal_alerts = Column(Boolean, nullable=True)
     updated_at = Column(TIMESTAMP(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
 
 

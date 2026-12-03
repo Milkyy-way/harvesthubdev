@@ -9,6 +9,7 @@ import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { DealProgressBar } from '../../../components/customer/DealProgressBar';
+import { DealAlertsPrompt } from '../../../components/customer/DealAlertsPrompt';
 import { dealLine, timeLeft, type CustomerDealCard } from '../../../types/deals';
 
 // Group deals near this customer, or one farm's (?farmer_id=). Yours come first.
@@ -63,7 +64,11 @@ export default function CustomerDealsScreen() {
         }
         ListHeaderComponent={
           <>
-            <Text style={styles.intro}>Join with your neighbors. If enough households join, everyone gets the lower price. If not, nobody pays.</Text>
+            <Text style={styles.intro}>
+              Join with your neighbors. If enough customers join before it closes, everyone gets the lower price. If not, nobody
+              pays.
+            </Text>
+            <DealAlertsPrompt />
             {error ? <Text style={styles.error}>{error}</Text> : null}
           </>
         }

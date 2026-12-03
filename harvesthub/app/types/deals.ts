@@ -200,6 +200,8 @@ export type CustomerDeal = CustomerDealCard & {
   waitlist: { status: 'waiting' | 'offered'; position: number | null; offer_expires_at: string | null } | null;
   can_waitlist: boolean;
   following_farm: boolean;
+  // "Remind me when it opens" (2026-12-02), for customers without Harvest Pass.
+  reminder_set?: boolean;
 };
 
 // Days until the last 24 hours, then hours and minutes.

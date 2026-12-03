@@ -176,16 +176,16 @@ def evaluate(db: Session, farmer_id, product: Product, payload: DealIn, now: dat
         warnings.append("Most deals work best at 15–25% off.")
     payout = _payout(product.price, payload.deal_price, payload.share_size, payload.goal, payload.capacity)
     if dec(payout["share_price"]) < MIN_SHARE_PRICE:
-        errors.append(f"A share must cost at least ${MIN_SHARE_PRICE}.")
+        errors.append(f"Each customer must pay at least ${MIN_SHARE_PRICE}.")
 
     if payload.goal < MIN_GOAL:
-        errors.append(f"The goal must be at least {MIN_GOAL} households.")
+        errors.append(f"The goal must be at least {MIN_GOAL} customers.")
     if payload.capacity < payload.goal:
-        errors.append("You need enough shares for every household in the goal.")
+        errors.append("'Most you can supply' must be at least the goal.")
     elif payload.capacity == payload.goal:
-        warnings.append("The deal will fill exactly at its goal and close to everyone else.")
+        warnings.append("It will be full as soon as it reaches the goal, so nobody else can join.")
     if not 1 <= payload.max_units <= MAX_UNITS_PER_HOUSEHOLD:
-        errors.append(f"A household can claim 1 to {MAX_UNITS_PER_HOUSEHOLD} shares.")
+        errors.append(f"Each customer can take 1 to {MAX_UNITS_PER_HOUSEHOLD}.")
     if payout["reserved_quantity"] > product.quantity_available:
         errors.append(
             f"This deal needs {payout['reserved_quantity']} {product.unit} set aside, "
@@ -209,7 +209,7 @@ def evaluate(db: Session, farmer_id, product: Product, payload: DealIn, now: dat
     average = _avg_weekly_households(db, farmer_id)
     if payload.goal > 1.5 * average:
         warnings.append(
-            f"That's well above your usual {average} households a week."
+            f"That's well above the {average} customers who usually order from you in a week."
             if average
             else "You don't have recent orders to compare with, so a smaller goal is safer."
         )

@@ -73,11 +73,15 @@ export function FarmerDetailHeader({ farmer }: Props) {
           </View>
         ) : null}
 
-        {/* How you get it, for a first-time shopper (UX pass 2026-12-01). */}
+        {/* How and when you get it (UX pass 2026-12-01; pickup hours 2026-12-02). */}
         <View style={styles.metaRow}>
           <MaterialIcons name="storefront" size={15} color={colors.textMuted} />
           <Text style={[styles.metaText, styles.metaTextWrap]}>
-            Pickup at the farm. The address and your pickup code come with your order.
+            {farmer.pickup_hours
+              ? `Pickup ${farmer.pickup_hours}. You choose a time when you order.`
+              : farmer.pickup_hours === null
+                ? "Not taking pickup orders yet."
+                : 'Pickup at the farm. The address and your pickup code come with your order.'}
           </Text>
         </View>
 

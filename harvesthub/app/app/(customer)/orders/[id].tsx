@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View, Text, FlatList, ActivityIndicator, Pressable, Alert, StyleSheet } from 'react-native';
+import { OneTimeTip } from '../../../components/customer/OneTimeTip';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -298,6 +299,11 @@ export default function OrderDetailScreen() {
               </View>
             ) : null}
             {justPlaced === '1' ? <OrderPassNote order={order} pass={pass} /> : null}
+            <OneTimeTip
+              id="order"
+              show={order.store_orders.some((so) => so.fulfillment_method === 'pickup')}
+              text="We'll tell you when the farm has it packed. Then show your 4-digit code at the farm to collect it."
+            />
             {unfinished ? (
               <UnpaidCard order={order} paying={paying} onPay={payNow} onRemove={confirmRemove} />
             ) : null}

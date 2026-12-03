@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,13 +15,24 @@ type Props = {
   cartItemCount: number;
   onPressCart: () => void;
   avatarInitial: string;
+  // For the first-visit tour of Home: where the search bar is.
+  searchRef?: RefObject<View | null>;
 };
 
 // Home's sticky top: brand + location, cart, avatar, and the search pill —
 // sitting on the same page background as everything below it (no colored
 // hero block), so the page reads as one continuous surface. Everything else
 // on Home scrolls underneath.
-export function Header({ addressCity, onPressLocation, searchValue, onSearchChange, cartItemCount, onPressCart, avatarInitial }: Props) {
+export function Header({
+  addressCity,
+  onPressLocation,
+  searchValue,
+  onSearchChange,
+  cartItemCount,
+  onPressCart,
+  avatarInitial,
+  searchRef,
+}: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -63,7 +75,9 @@ export function Header({ addressCity, onPressLocation, searchValue, onSearchChan
         </View>
       </View>
 
-      <SearchBar value={searchValue} onChangeText={onSearchChange} />
+      <View ref={searchRef} collapsable={false}>
+        <SearchBar value={searchValue} onChangeText={onSearchChange} />
+      </View>
     </View>
   );
 }

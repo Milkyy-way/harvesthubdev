@@ -258,6 +258,8 @@ class CustomerDealOut(DealCardOut):
     waitlist: Optional[DealWaitlistOut]
     can_waitlist: bool
     following_farm: bool
+    # "Remind me when it opens" (0045): set by this customer for this deal.
+    reminder_set: bool = False
 
 
 class FollowOut(BaseModel):

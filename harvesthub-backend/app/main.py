@@ -24,6 +24,8 @@ from app.addresses.router import router as addresses_router
 from app.jobs.router import router as jobs_router
 from app.delivery.router import customer_router as delivery_router
 from app.delivery.router import farmer_router as farmer_delivery_router
+from app.pickup.router import customer_router as pickup_router
+from app.pickup.router import farmer_router as farmer_pickup_router
 from app.pods.router import router as pods_router
 from app.deals.router import customer_router as customer_deals_router, follow_router, router as deals_router
 
@@ -66,6 +68,8 @@ app.include_router(addresses_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(delivery_router, prefix="/api/v1")
 app.include_router(farmer_delivery_router, prefix="/api/v1")
+app.include_router(pickup_router, prefix="/api/v1")
+app.include_router(farmer_pickup_router, prefix="/api/v1")
 app.include_router(pods_router, prefix="/api/v1")
 app.include_router(deals_router, prefix="/api/v1")
 app.include_router(customer_deals_router, prefix="/api/v1")
