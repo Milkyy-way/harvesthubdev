@@ -131,6 +131,28 @@ export default function FarmerAccount() {
         </Section>
 
         <Section title="More">
+          {approved ? (
+            <>
+              <SettingsRow
+                icon="tour"
+                label="Show me around again"
+                caption="The quick tour of your farm's tabs"
+                onPress={() => router.navigate({ pathname: '/(farmer)/(tabs)', params: { tour: String(Date.now()) } })}
+              />
+              <SettingsRow
+                icon="groups"
+                label="How group deals work"
+                caption="Sell more at once with a lower price"
+                onPress={() => router.push('/(farmer)/learn/deals' as Href)}
+              />
+              <SettingsRow
+                icon="home-work"
+                label="How neighborhood pods work"
+                caption="One delivery stop for several customers"
+                onPress={() => router.push('/(farmer)/learn/pods' as Href)}
+              />
+            </>
+          ) : null}
           <SettingsRow
             icon="notifications-none"
             label="Notifications"

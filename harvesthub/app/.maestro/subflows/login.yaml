@@ -10,8 +10,9 @@ appId: com.harvesthubmarket.app
 - inputText: ${PASSWORD}
 - hideKeyboard
 - tapOn: "Log in"
-# A customer who hasn't ordered yet gets a short tour of Home first
-# (2026-12-02), then the free Harvest Pass month is offered.
+# A customer who hasn't ordered yet gets a short tour first (2026-12-02),
+# then the free Harvest Pass month is offered. An approved farm gets a tour of
+# its tabs the first time too (2026-12-05). Both have "Skip tour".
 - extendedWaitUntil:
     visible: "Not now|Home|Orders|Skip tour"
     timeout: 60000

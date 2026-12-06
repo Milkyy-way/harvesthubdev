@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
 import { colors, spacing, fonts } from '../../../constants/theme';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -12,7 +11,9 @@ import { Header } from '../../../components/customer/Header';
 import { HarvestPassCard } from '../../../components/customer/HarvestPassCard';
 import { HarvestPassWelcome } from '../../../components/customer/HarvestPassWelcome';
 import { GetStartedCard } from '../../../components/customer/GetStartedCard';
-import { HomeTour } from '../../../components/customer/HomeTour';
+import { useTour } from '../../../components/tour/Tour';
+import { CUSTOMER_TOUR } from '../../../components/tour/tours';
+import { useTourTarget } from '../../../lib/tourTargets';
 import { hasSeen, markSeen } from '../../../lib/firstRun';
 import { DealsHomeRail } from '../../../components/customer/DealsHomeRail';
 import { PlacePicker } from '../../../components/customer/PlacePicker';
@@ -39,11 +40,11 @@ export default function CustomerHome() {
   const { customerProfile, profile, session } = useAuth();
   const router = useRouter();
   const userId = session?.user.id ?? null;
-  const tabBarHeight = useBottomTabBarHeight();
-  // First-start help (2026-12-02): a short tour of Home for a new customer,
+  // First-start help: a tour for a new customer (2026-12-02; since 2026-12-05
+  // it goes on to the Savings tab to show group deals, pods and Harvest Pass),
   // then the Get started checklist until their first pickup.
-  const searchRef = useRef<View>(null);
-  const categoriesRef = useRef<View>(null);
+  const searchRef = useTourTarget('home:search');
+  const tourGuide = useTour();
   const [tour, setTour] = useState<'unknown' | 'show' | 'done'>('unknown');
   const [ordersCompleted, setOrdersCompleted] = useState(0);
 
@@ -243,10 +244,20 @@ export default function CustomerHome() {
   useEffect(() => {
     if (tourAgain) setTour('show');
   }, [tourAgain]);
-  const finishTour = () => {
-    setTour('done');
-    markSeen('home_tour', userId);
-  };
+  useEffect(() => {
+    if (tour !== 'show') return;
+    tourGuide.start({
+      steps: CUSTOMER_TOUR,
+      finishLabel: 'Start shopping',
+      returnTo: '/(customer)/(tabs)',
+      onDone: () => {
+        setTour('done');
+        markSeen('home_tour', userId);
+      },
+    });
+    // Start once each time it's asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tour]);
 
   const openFarm = (id: string) => router.push({ pathname: '/(customer)/farmer/[id]', params: { id } });
   const clearFilters = () => {
@@ -257,14 +268,6 @@ export default function CustomerHome() {
   return (
     <View style={styles.container}>
       <HarvestPassWelcome overview={membership} onChanged={setMembership} hold={tour !== 'done'} />
-      <HomeTour
-        visible={tour === 'show'}
-        searchRef={searchRef}
-        categoriesRef={categoriesRef}
-        tabCount={4}
-        tabBarHeight={tabBarHeight}
-        onDone={finishTour}
-      />
       <PlacePicker visible={pickingPlace} overview={places} onClose={() => setPickingPlace(false)} onChanged={applyPlaces} />
       <StatusBar style="dark" />
       <Header
@@ -296,14 +299,7 @@ export default function CustomerHome() {
             {!filtering && ordersTotal !== null && ordersTotal >= 0 ? (
               <GetStartedCard cartItemCount={cartItemCount} ordersTotal={ordersTotal} ordersCompleted={ordersCompleted} />
             ) : null}
-            <View ref={categoriesRef} collapsable={false}>
-              <CategoryRail
-                variant="icons"
-                categories={categories}
-                selectedSlug={selectedCategory}
-                onSelect={setSelectedCategory}
-              />
-            </View>
+            <CategoryRail variant="icons" categories={categories} selectedSlug={selectedCategory} onSelect={setSelectedCategory} />
             {/* UX pass 2026-12-01: what there is to buy comes first, the ways to
                 save after it. Savings and pods live on the Savings tab now. */}
             {!filtering ? (

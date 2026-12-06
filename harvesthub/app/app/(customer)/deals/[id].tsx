@@ -98,7 +98,8 @@ export default function CustomerDealScreen() {
   const running = deal.status === 'early_access' || deal.status === 'live' || deal.status === 'goal_met' || deal.status === 'full';
   const left = Math.max(deal.goal - deal.households, 0);
   const almost = deal.status !== 'goal_met' && deal.households / deal.goal >= ALMOST_THERE;
-  const sharesLeft = Math.max(deal.capacity - deal.shares_claimed, 0);
+  const spotsLeft = Math.max(deal.capacity - deal.households, 0);
+  const isOn = deal.households >= deal.goal;
   const inEarlyAccess = deal.status === 'early_access';
   const needsPass = inEarlyAccess && !deal.is_member;
   const chosenPod = method === 'pod' ? (deal.pods.find((p) => p.pod_id === podId) ?? null) : null;
@@ -107,9 +108,9 @@ export default function CustomerDealScreen() {
   const headline = deal.filled_by_members
     ? 'Filled by members'
     : deal.status === 'full'
-      ? `All ${deal.capacity} taken`
+      ? `Full · all ${deal.capacity} spots taken`
       : deal.status === 'goal_met'
-        ? `Goal reached · ${money(deal.share_price)}`
+        ? `The deal is on · ${money(deal.share_price)}`
         : deal.status === 'unlocked'
           ? 'It worked! You get the deal price'
           : deal.status === 'expired'
@@ -124,11 +125,11 @@ export default function CustomerDealScreen() {
   const subline = inEarlyAccess
     ? `Members joining now · open to everyone in ${timeLeft(deal.public_opens_at, true)}`
     : deal.status === 'goal_met'
-      ? `${sharesLeft} of ${deal.capacity} left · charged when it closes`
+      ? `${spotsLeft} of ${deal.capacity} spots left · charged when it closes`
       : deal.status === 'expired'
         ? 'The deal expired. No one was charged.'
         : deal.status === 'live' && !almost
-          ? `${left} more to unlock ${money(deal.share_price)}`
+          ? `${left} more and everyone pays ${money(deal.share_price)}`
           : deal.status === 'live'
             ? `${deal.households} of ${deal.goal} customers have joined`
             : null;
@@ -167,10 +168,10 @@ export default function CustomerDealScreen() {
   };
 
   const withdraw = () =>
-    Alert.alert('Withdraw from this deal?', "You won't be charged, and the count goes down by one.", [
+    Alert.alert('Leave this deal?', "You won't be charged, and your spot opens up for someone else.", [
       { text: 'Stay in', style: 'cancel' },
       {
-        text: 'Withdraw',
+        text: 'Leave',
         style: 'destructive',
         onPress: async () => {
           setBusy(true);
@@ -178,7 +179,7 @@ export default function CustomerDealScreen() {
             const res = await apiClient.post<CustomerDeal>(`/deals/${id}/withdraw`);
             setDeal(res.data);
           } catch (err) {
-            Alert.alert("Couldn't withdraw", apiErrorMessage(err, 'Please try again.'));
+            Alert.alert("Couldn't leave the deal", apiErrorMessage(err, 'Please try again.'));
             load();
           } finally {
             setBusy(false);
@@ -322,7 +323,6 @@ export default function CustomerDealScreen() {
           <DealProgressBar
             households={deal.households}
             goal={deal.goal}
-            sharesClaimed={deal.shares_claimed}
             capacity={deal.capacity}
             ended={deal.status === 'expired' ? 'missed' : deal.status === 'cancelled' || deal.status === 'full' ? 'muted' : undefined}
             podHouseholds={deal.my_pod?.households}
@@ -343,8 +343,8 @@ export default function CustomerDealScreen() {
         {showWhy ? (
           <View style={styles.whyBox}>
             <Text style={styles.whyText}>
-              {deal.farm_name} normally sells {deal.share_label} for {money(deal.regular_share_price)}. Knowing {deal.goal} households will buy
-              before harvest means less waste, so they can charge {money(deal.share_price)}. Your household saves{' '}
+              {deal.farm_name} normally sells {deal.share_label} for {money(deal.regular_share_price)}. Knowing at least {deal.goal} customers
+              will buy before harvest means less waste, so they can charge {money(deal.share_price)}. You save{' '}
               {money(deal.regular_share_price - deal.share_price)}.
             </Text>
           </View>
@@ -354,7 +354,9 @@ export default function CustomerDealScreen() {
           <View style={styles.inBox}>
             <Text style={styles.inTitle}>You&apos;re in</Text>
             <Text style={styles.inBody}>
-              Charged only if the goal holds at the deadline, {when(deal.deadline_at)}.{' '}
+              {isOn
+                ? `The deal is on! Your spot and the deal price are locked in, and your card is charged when joining closes, ${when(deal.deadline_at)}.`
+                : `You're only charged if ${deal.goal} customers join by ${when(deal.deadline_at)}.`}{' '}
               {commit.pod_name
                 ? `Delivery ${commit.delivery_label} to ${commit.pod_name}'s drop point.`
                 : commit.fulfillment_method === 'delivery'
@@ -368,15 +370,19 @@ export default function CustomerDealScreen() {
               </Text>
             ) : null}
             {commit.can_withdraw ? (
+              // Leaving is free until the minimum joins (2026-12-05), then
+              // every spot is locked in. Said the positive way round.
               <>
-                <Text style={styles.inFine}>You can withdraw until {when(deal.withdraw_locks_at)}.</Text>
+                <Text style={styles.inFine}>
+                  Changed your mind? You can leave any time until {deal.goal} customers have joined. After that, your spot is locked in.
+                </Text>
                 <Pressable style={styles.secondary} onPress={withdraw} disabled={busy}>
-                  <Text style={styles.dangerText}>Withdraw</Text>
+                  <Text style={styles.dangerText}>Leave this deal</Text>
                 </Pressable>
               </>
-            ) : (
-              <Text style={styles.inFine}>The deal closes soon, so you can no longer withdraw.</Text>
-            )}
+            ) : isOn && deal.status !== 'full' ? (
+              <Text style={styles.inFine}>Friends and neighbors can still join until it&apos;s full or closes.</Text>
+            ) : null}
             <Pressable style={styles.shareButton} onPress={shareDeal}>
               <MaterialIcons name="ios-share" size={17} color={colors.primary} />
               <Text style={styles.shareText}>Share with neighbors</Text>
@@ -420,11 +426,11 @@ export default function CustomerDealScreen() {
           <View style={styles.inBox}>
             <Text style={styles.offerEyebrow}>MEMBERS ARE JOINING NOW</Text>
             <Text style={styles.inTitle}>
-              {deal.households} joined · {sharesLeft} of {deal.capacity} left
+              {deal.households} joined · {spotsLeft} of {deal.capacity} spots left
             </Text>
             <Text style={styles.inBody}>
               It opens to everyone in {timeLeft(deal.public_opens_at, true)} ({when(deal.public_opens_at)}), if members
-              haven&apos;t taken them all. With Harvest Pass you can join now.
+              haven&apos;t filled it. With Harvest Pass you can join now.
             </Text>
             {deal.free_month_available ? (
               <>
@@ -449,7 +455,7 @@ export default function CustomerDealScreen() {
 
         {deal.filled_by_members && !deal.is_member && !commit ? (
           <View style={styles.inBox}>
-            <Text style={styles.inTitle}>Members took every share</Text>
+            <Text style={styles.inTitle}>Members filled every spot</Text>
             <Text style={styles.inBody}>
               Harvest Pass members get the first 24 hours of every group deal, and this one filled before it opened to
               everyone. With Harvest Pass you&apos;d get first pick next time.
@@ -486,7 +492,7 @@ export default function CustomerDealScreen() {
           <View style={styles.offerBox}>
             <Text style={styles.offerEyebrow}>HELD FOR YOU · until {when(heldForMe.offer_expires_at)}</Text>
             <Text style={styles.inTitle}>A spot opened up</Text>
-            <Text style={styles.inBody}>Commit below to claim it. After that time it goes to the next household.</Text>
+            <Text style={styles.inBody}>Join below to take it. After that time it goes to the next person in line.</Text>
             <Pressable style={styles.secondary} onPress={leaveWaitlist} disabled={busy}>
               <Text style={styles.dangerText}>No thanks</Text>
             </Pressable>
@@ -566,7 +572,7 @@ export default function CustomerDealScreen() {
                 {method === 'delivery' ? <Cost label="Delivery" value={money(quote.delivery_fee)} /> : null}
                 {method === 'pod' ? <Cost label="Delivery, at most" value={money(quote.delivery_fee)} /> : null}
                 {quote.tax > 0 ? <Cost label="Tax" value={money(quote.tax)} /> : null}
-                <Cost label={method === 'pod' ? 'If it unlocks, you pay at most' : 'If it unlocks, you pay'} value={money(quote.total)} strong />
+                <Cost label={method === 'pod' ? 'If the deal happens, you pay at most' : 'If the deal happens, you pay'} value={money(quote.total)} strong />
               </View>
             ) : null}
 
@@ -575,13 +581,14 @@ export default function CustomerDealScreen() {
                 <ActivityIndicator color={colors.white} />
               ) : (
                 <Text style={styles.primaryText}>
-                  {almost ? 'Commit · share with neighbors' : `Commit to this deal${quote ? ` · ${money(quote.total)}` : ''}`}
+                  {almost ? 'Join · share with neighbors' : `Join this deal${quote ? ` · ${money(quote.total)}` : ''}`}
                 </Text>
               )}
             </Pressable>
             <Text style={styles.fine}>
-              You won&apos;t be charged unless the deal unlocks. We save your card now and charge it once at the deadline, {when(deal.deadline_at)}, without
-              asking again. You can withdraw until {when(deal.withdraw_locks_at)}. After the deal closes, your order can&apos;t be cancelled.
+              {isOn
+                ? `This deal is already on, so joining locks in your spot and the deal price. We save your card now and charge it once when joining closes, ${when(deal.deadline_at)}.`
+                : `You're only charged if ${deal.goal} customers join. We save your card now and charge it once when joining closes, ${when(deal.deadline_at)}. Until ${deal.goal} have joined you can leave any time; after that your spot is locked in.`}
             </Text>
           </>
         ) : null}

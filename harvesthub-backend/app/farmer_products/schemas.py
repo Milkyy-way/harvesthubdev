@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 from typing import Literal, Optional
 from app.core.photos import Photo
 
-TaxCategory = Literal["raw", "prepared"]  # see app/core/tax.py
+TaxCategory = Literal["raw", "prepared", "nonfood"]  # see app/core/tax.py
 
 
 class FarmerProductCreate(BaseModel):

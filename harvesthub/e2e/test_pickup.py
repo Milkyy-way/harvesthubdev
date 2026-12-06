@@ -13,7 +13,12 @@
    item, and the farm's share comes off its payout.
 3. Cash pickups missed twice: no ledger entries, the customer is asked "did you
    collect it?", and the third cash checkout is refused (card still works).
-4. Ready from a later time: the window starts then.
+4. A pickup time chosen at checkout is the window.
+5. The farm is late (2026-12-05/06): not packed when the time starts, the
+   customer can cancel with everything back and the farm pays Stripe's fee
+   (2.9% + 30¢); packed late, the customer can move the time once; packed after
+   the time ended, nobody chooses a new time within a day: cancelled and
+   refunded by the job.
 """
 import os
 import sys
@@ -223,5 +228,61 @@ w2 = hh.q1("select pickup_starts_at, pickup_ends_at from store_orders where id =
 r.check("packed early: the window stays the customer's time", w2 == w, (w, w2))
 farm["B"].post(f"/farmers/me/orders/{so4['id']}/handover", {"code": pickup_code(cust, order4, so4["id"])})
 r.check("an early customer can still be handed it", store_orders(order4)[farm["B"].id]["status"] == "completed")
+
+# --- 5. The farm is late (2026-12-05/06) -------------------------------------------------------------
+print("\n== 5. The farm is late")
+
+
+def stripe_fee(total):
+    return round(total * 0.029 + 0.30, 2)
+
+
+# 5a. Not packed when the time starts: the customer cancels with everything back.
+order5, so5 = place_and_pay(cust, "B", [("ZZ Eggs", 1)])
+move_window(so5["id"], "2 hours 50 minutes", starts_ago="10 minutes")
+hh.run_jobs()
+r.check("not packed at the start: the customer is told", hh.wait_for(lambda: notices(cust.id, "order_not_ready", started), timeout=20))
+r.check("and the farm, that it's running late", hh.wait_for(lambda: notices(farm["B"].id, "farm_running_late", started), timeout=20))
+body = hh.q1("select body from notifications where profile_id = %(p)s and kind = 'order_not_ready' order by created_at desc limit 1", p=cust.id)
+r.check("the customer's message is just the fact", body and "refund" not in body["body"] and "cancel" not in body["body"], body)
+shown = cust.get(f"/orders/{order5}")["store_orders"][0]
+r.check("the customer can cancel with everything back", shown["can_cancel"] and shown["cancel_refund"] == so5["total"], shown["cancel_refund"])
+cust.post(f"/orders/{order5}/store/{so5['id']}/cancel", {"reason": "Autotest: farm late"})
+ref = hh.q1("select amount::float, stripe_refund_id from refunds where store_order_id = %(s)s", s=so5["id"])
+r.check("everything was refunded", ref and ref["amount"] == so5["total"], ref)
+if ref:
+    r.check("Stripe shows the same refund", stripe.Refund.retrieve(ref["stripe_refund_id"]).amount == hh.cents(so5["total"]))
+fee = hh.q1("select fee_amount::float as fee from farmer_ledger_entries where store_order_id = %(s)s and entry_type = 'cancellation_fee'", s=so5["id"])
+r.check("the farm pays Stripe's fee, not the service fee", fee and fee["fee"] == stripe_fee(so5["total"]), (fee, stripe_fee(so5["total"])))
+r.check("the farm was told why", hh.wait_for(lambda: notices(farm["B"].id, "order_cancelled_not_ready", started), timeout=20))
+
+# 5b. Packed late, during the time: the customer moves it, once.
+order6, so6 = place_and_pay(cust, "B", [("ZZ Eggs", 1)])
+move_window(so6["id"], "20 minutes", starts_ago="2 hours")
+farm["B"].post(f"/farmers/me/orders/{so6['id']}/ready")
+shown = cust.get(f"/orders/{order6}")["store_orders"][0]
+r.check("packed late: the customer can't cancel, can move the time", not shown["can_cancel"] and shown["pickup"]["can_move"], shown["pickup"])
+r.check("packed late: at least an hour to come", datetime.fromisoformat(shown["pickup"]["ends_at"]) > datetime.now(timezone.utc) + timedelta(minutes=55))
+slots = cust.get(f"/orders/{order6}/store/{so6['id']}/pickup-times")["slots"]
+r.check("new times are offered", len(slots) > 0, slots)
+moved = cust.post(f"/orders/{order6}/store/{so6['id']}/pickup-time", {"starts_at": slots[-1]["starts_at"]})["store_orders"][0]
+r.check("moved to the chosen time", moved["pickup"]["moved"] and moved["pickup"]["starts_at"] and not moved["pickup"]["can_move"])
+r.check("the farm was told it moved", hh.wait_for(lambda: notices(farm["B"].id, "pickup_moved", started), timeout=20))
+farm["B"].post(f"/farmers/me/orders/{so6['id']}/handover", {"code": pickup_code(cust, order6, so6["id"])})
+r.check("and it can be handed over as usual", store_orders(order6)[farm["B"].id]["status"] == "completed")
+
+# 5c. Packed after the time ended, and no new time within a day: cancelled and refunded.
+order7, so7 = place_and_pay(cust, "B", [("ZZ Eggs", 1)])
+move_window(so7["id"], "-1 hour", starts_ago="4 hours")
+farm["B"].post(f"/farmers/me/orders/{so7['id']}/ready")
+shown = cust.get(f"/orders/{order7}")["store_orders"][0]
+r.check("packed after the time: no code until a new time", shown["pickup"]["code"] is None and shown["pickup"]["choose_by"], shown["pickup"])
+r.check("the customer was asked to choose a time", hh.wait_for(lambda: notices(cust.id, "order_ready_choose_time", started), timeout=20))
+hh.q("update store_orders set pickup_choose_by = now() - interval '1 minute' where id = %(s)s and farm_name like 'ZZ Autotest%%'", s=so7["id"])
+hh.run_jobs()
+r.check("no time chosen: cancelled", store_orders(order7)[farm["B"].id]["status"] == "cancelled")
+ref = hh.q1("select amount::float from refunds where store_order_id = %(s)s", s=so7["id"])
+r.check("and refunded in full", ref and ref["amount"] == so7["total"], ref)
+r.check("the customer was told", hh.wait_for(lambda: notices(cust.id, "late_order_refunded", started), timeout=20))
 
 r.save()

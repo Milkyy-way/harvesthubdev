@@ -54,7 +54,6 @@ from app.products.models import Product
 
 logger = logging.getLogger(__name__)
 
-WITHDRAW_LOCK = timedelta(hours=12)
 JOIN_PURPOSE = "group_deal_join"
 # Far enough for a pickup trip. A deal further away than this isn't listed.
 MAX_LISTING_MILES = MAX_BROWSE_MILES
@@ -250,36 +249,43 @@ def _refusal(db: Session, deal: GroupDeal, customer: CustomerProfile, units: int
     if phase == "early_access" and not is_member:
         return "Harvest Pass members get the first 24 hours of this deal."
     if not 1 <= units <= deal.max_units:
-        return f"Each household can claim up to {deal.max_units}."
+        return f"Each customer can take up to {deal.max_units}."
 
     taken = _household_taken(db, deal, customer)
     if taken:
         return taken
 
-    households, shares = service.counts(db, deal.id)
-    # A held share is theirs, whoever else is waiting. Everyone else stands behind the line.
+    households, _ = service.counts(db, deal.id)
+    # The maximum counts customers (2026-12-05), and stock for each to take the
+    # most they can is set aside at publishing. A held spot is theirs, whoever
+    # else is waiting; everyone else stands behind the line.
     place = _waitlist_place(db, deal.id, customer.id, now)
     holding = place is not None and place["status"] == OFFERED
-    left = deal.capacity - shares - service.spoken_for(db, deal.id, now, except_customer=customer.id, offers_only=holding)
+    left = deal.capacity - households - service.spoken_for(db, deal.id, now, except_customer=customer.id, offers_only=holding)
     if left <= 0:
-        return "All the shares have been claimed."
-    if units > left:
-        return f"Only {left} left."
-    # With more than one share per household, big claims could use up the cap
-    # before the goal is reached: leave one share for each household still needed.
-    if max(deal.goal - households - 1, 0) > left - units:
-        return f"Only {max(left - max(deal.goal - households - 1, 0), 1)} can be claimed right now, so enough households can join."
+        return "This deal is full."
     return None
 
 
-def _full(deal: GroupDeal, shares: int, spoken_for: int) -> bool:
-    return shares + spoken_for >= deal.capacity
+def _full(deal: GroupDeal, households: int, spoken_for: int) -> bool:
+    return households + spoken_for >= deal.capacity
+
+
+def can_leave(db: Session, deal: GroupDeal, now: datetime) -> bool:
+    """Locked at the minimum (2026-12-05): someone who joined can leave until
+    the deal reaches its minimum. From then on every spot is locked in and the
+    deal will happen. Before, anyone could leave until 12 hours before it
+    closed, even after the goal."""
+    if service.current_status(deal, now) not in ("early_access", "live"):
+        return False
+    households, _ = service.counts(db, deal.id)
+    return households < deal.goal
 
 
 def _display_status(deal: GroupDeal, households: int, shares: int, spoken_for: int, now) -> str:
     phase = service.current_status(deal, now)
     if phase in ("early_access", "live"):
-        if _full(deal, shares, spoken_for):
+        if _full(deal, households, spoken_for):
             return "full"
         if households >= deal.goal:
             return "goal_met"
@@ -378,7 +384,7 @@ def _commit_out(db: Session, deal: GroupDeal, commit: GroupCommit, now: datetime
             if pod and commit.pod_full_fee is not None and commit.status == ACTIVE
             else None
         ),
-        "can_withdraw": commit.status == ACTIVE and now < deal.deadline_at - WITHDRAW_LOCK,
+        "can_withdraw": commit.status == ACTIVE and can_leave(db, deal, now),
         "order_id": str(commit.order_id) if commit.order_id else None,
         "order_status": order_status,
     }
@@ -417,14 +423,15 @@ def get_deal(db: Session, customer: CustomerProfile, deal_id: str) -> dict:
     blocked = _refusal(db, deal, customer, 1, now, is_member)
     spoken_for = service.spoken_for(db, deal.id, now)
     place = _waitlist_place(db, deal.id, customer.id, now)
-    full = _full(deal, shares, spoken_for)
+    full = _full(deal, households, spoken_for)
     pods, pod_note = _pod_choices(db, deal, customer)
     return {
         **_card(deal, product, farmer, households, shares, spoken_for, now),
         "description": product.description,
         "max_units": deal.max_units,
         "member_opens_at": deal.member_opens_at.isoformat(),
-        "withdraw_locks_at": (deal.deadline_at - WITHDRAW_LOCK).isoformat(),
+        # Kept for app builds before 2026-12-05; leaving now ends at the minimum.
+        "withdraw_locks_at": deal.deadline_at.isoformat(),
         "fulfillment_date": deal.fulfillment_date,
         "filled_by_members": full and now < deal.public_opens_at,
         "joined": shown is not None,
@@ -653,9 +660,13 @@ def withdraw(db: Session, customer: CustomerProfile, deal_id: str) -> dict:
     if commit is None:
         db.commit()
         raise _conflict("You haven't joined this deal.")
-    if commit.status == ACTIVE and (deal.status not in OPEN_STATUSES or now >= deal.deadline_at - WITHDRAW_LOCK):
+    if commit.status == ACTIVE and not can_leave(db, deal, now):
         db.commit()
-        raise _conflict("It's too late to withdraw: the deal closes in less than 12 hours.")
+        raise _conflict(
+            "This deal has reached its goal, so your spot is locked in at the deal price."
+            if service.current_status(deal, now) in ("early_access", "live")
+            else "This deal has closed."
+        )
     was_counted = commit.status == ACTIVE
     commit.status = WITHDRAWN
     commit.withdrawn_at = now
@@ -701,10 +712,10 @@ def join_waitlist(db: Session, customer: CustomerProfile, deal_id: str) -> dict:
     if phase == "early_access" and not membership_service.has_member_benefits(db, customer.id):
         db.commit()
         raise _conflict("Harvest Pass members get the first 24 hours of this deal.")
-    _, shares = service.counts(db, deal.id)
-    if not _full(deal, shares, service.spoken_for(db, deal.id, now)):
+    households, _ = service.counts(db, deal.id)
+    if not _full(deal, households, service.spoken_for(db, deal.id, now)):
         db.commit()
-        raise _conflict("There are shares left, so you can join the deal itself.")
+        raise _conflict("There are spots left, so you can join the deal itself.")
     taken = _household_taken(db, deal, customer)
     if taken:
         db.commit()

@@ -2,8 +2,16 @@
 their numbers are in app/pickup/rules.py.
 
   Customer picks a pickup time at checkout (2026-12-02, app/pickup/hours.py)
+  Not packed when that time starts       ->  the farm is late (2026-12-05): the
+                                             customer can cancel, everything back
   Farm taps Ready                        ->  ready_for_pickup, code; the window
                                              is the time the customer chose
+    ... after it started (packed_late)   ->  until its end, at least an hour;
+                                             the customer can move it, once
+    ... after it ended                   ->  no window: the customer chooses a
+                                             new time, or cancels (pickup_choose_by)
+  Packed late, nobody came, time not     ->  cancelled, everything back
+  taken on (or no new time chosen)           (orders.cancel_for_late_farm)
   (Orders without a chosen time — group deals — get "now, or from a time"
   and PICKUP_WINDOW, as before.)
   Farm enters the customer's code        ->  completed (handed over)
@@ -16,6 +24,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.models import Profile
@@ -25,10 +34,13 @@ from app.orders import service as orders
 from app.orders.models import Order, StoreOrder, StoreOrderItem
 from app.payments.models import Payment
 from app.payouts import service as payouts_service
+from app.pickup import hours as pickup_hours
 from app.pickup.rules import (
     CODE_LOCK,
     CODE_TRIES,
     LATE_CONFIRM,
+    MOVE_AHEAD_DAYS,
+    NEW_TIME_LIMIT,
     NOT_READY_LIMIT,
     PICKUP_EXTENSION,
     PICKUP_WINDOW,
@@ -89,13 +101,17 @@ def mark_ready(db: Session, farmer_id, store_order_id: str, ready_from: datetime
         )
     now = _now()
     chosen_start, chosen_end = _aware(store_order.pickup_starts_at), _aware(store_order.pickup_ends_at)
+    late, choose_by = False, None
     if chosen_start and chosen_end and now < chosen_end:
-        # The customer's chosen time is the window. Packed late, inside it:
-        # they still get at least PICKUP_EXTENSION from now.
+        # The customer's chosen time is the window. Packed after it started
+        # (late, 2026-12-05): they still get at least PICKUP_EXTENSION from now.
         starts, ends = chosen_start, max(chosen_end, now + PICKUP_EXTENSION)
+        late = now >= chosen_start
     elif chosen_start and chosen_end:
-        # Packed after the chosen time ended: a fresh window from now.
-        starts, ends = now, now + PICKUP_WINDOW
+        # Packed after the chosen time ended: no new window running on the
+        # farm's clock. The customer chooses a new time, or cancels.
+        starts, ends = chosen_start, chosen_end
+        late, choose_by = True, now + NEW_TIME_LIMIT
     else:
         starts = max(_aware(ready_from), now) if ready_from else now
         if starts > now + READY_FROM_MAX_AHEAD:
@@ -110,9 +126,20 @@ def mark_ready(db: Session, farmer_id, store_order_id: str, ready_from: datetime
     store_order.pickup_code = _new_code()
     store_order.pickup_code_failures = 0
     store_order.pickup_code_locked_until = None
+    store_order.packed_late = late
+    store_order.pickup_choose_by = choose_by
     orders._sync_cash_payment_status(db, store_order.order_id, payment)
     db.commit()
 
+    if choose_by is not None:
+        notify(
+            db,
+            _customer_id(db, store_order),
+            "order_ready_choose_time",
+            {"farm_name": store_order.farm_name, "order_id": str(store_order.order_id), "choose_by": choose_by},
+            dedupe_key=f"order_ready:{store_order.id}",
+        )
+        return store_order
     address = ", ".join(p for p in (store_order.pickup_address_street, store_order.pickup_address_city) if p)
     notify(
         db,
@@ -127,6 +154,7 @@ def mark_ready(db: Session, farmer_id, store_order_id: str, ready_from: datetime
             "starts_at": starts,
             "ends_at": store_order.pickup_ends_at,
             "later": starts > now + timedelta(minutes=5),
+            "late": late,
         },
         dedupe_key=f"order_ready:{store_order.id}",
     )
@@ -220,6 +248,7 @@ def hand_over(
         _take_stock_again(db, store_order)
     store_order.status = "completed"
     store_order.completed_at = now
+    store_order.pickup_choose_by = None
     store_order.pickup_confirmed_by = method
     store_order.pickup_backup_reason = backup_reason
     store_order.pickup_code_failures = 0
@@ -271,6 +300,64 @@ def extend(db: Session, customer_id: str, order_id: str, store_order_id: str) ->
         "pickup_extended",
         {"customer_first": _first_name(db.get(Profile, customer_id)), "ends_at": store_order.pickup_ends_at},
         dedupe_key=f"pickup_extended:{store_order.id}",
+    )
+    return orders.build_order_out(db, store_order.order_id)
+
+
+def _check_can_move(store_order: StoreOrder, now: datetime) -> None:
+    """A new pickup time: only for an order the farm packed late, once, while
+    it waits for pickup (2026-12-05)."""
+    if store_order.status != "ready_for_pickup":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This order isn't waiting for pickup.")
+    if not store_order.packed_late:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This order's pickup time can't be changed.")
+    if store_order.pickup_moved_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You've already changed the pickup time for this order.")
+    if store_order.pickup_choose_by is None and (store_order.pickup_ends_at is None or now >= _aware(store_order.pickup_ends_at)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The pickup time has ended.")
+
+
+def _move_slots(db: Session, store_order: StoreOrder, now: datetime) -> list[tuple[datetime, datetime]]:
+    current = None if store_order.pickup_choose_by is not None else _aware(store_order.pickup_starts_at)
+    return pickup_hours.move_slots(db, store_order.farmer_id, now, MOVE_AHEAD_DAYS, current_start=current)
+
+
+def move_options(db: Session, customer_id: str, order_id: str, store_order_id: str) -> dict:
+    """The times the customer can move a late-packed order to."""
+    store_order = _owned_store_order(db, customer_id, order_id, store_order_id)
+    now = _now()
+    _check_can_move(store_order, now)
+    return {"slots": [pickup_hours.slot_out(a, b, now) for a, b in _move_slots(db, store_order, now)]}
+
+
+def move(db: Session, customer_id: str, order_id: str, store_order_id: str, starts_at: str) -> dict:
+    """The customer moves a late-packed order to another of the farm's
+    pickup times, once. From then it's an ordinary pickup: the extra hour,
+    the reminders, and "not picked" if they don't come."""
+    store_order = _owned_store_order(db, customer_id, order_id, store_order_id)
+    store_order = db.query(StoreOrder).filter(StoreOrder.id == store_order.id).with_for_update().one()
+    now = _now()
+    _check_can_move(store_order, now)
+    wanted = pickup_hours._parse_iso(starts_at)
+    slot = next(((a, b) for a, b in _move_slots(db, store_order, now) if wanted is not None and a == wanted), None)
+    if slot is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=pickup_hours.GONE)
+    store_order.pickup_starts_at, store_order.pickup_ends_at = slot
+    store_order.pickup_moved_at = now
+    store_order.pickup_choose_by = None
+    store_order.pickup_extended_at = None
+    db.commit()
+    notify(
+        db,
+        store_order.farmer_id,
+        "pickup_moved",
+        {
+            "customer_first": _first_name(db.get(Profile, customer_id)),
+            "starts_at": slot[0],
+            "ends_at": slot[1],
+            "cash": orders._is_cash(_payment(db, store_order)),
+        },
+        dedupe_key=f"pickup_moved:{store_order.id}",
     )
     return orders.build_order_out(db, store_order.order_id)
 
@@ -327,16 +414,23 @@ def _ctx(db: Session, so: StoreOrder) -> dict:
 
 def run(db: Session) -> dict:
     """Every few minutes (POST /internal/jobs/run): windows that open later
-    starting, the reminders, windows ending, and pickups the farm hasn't
-    packed within a day. Every notice has a dedupe key, so running it again
-    sends nothing twice."""
+    starting, the reminders, windows ending, pickups the farm hasn't packed
+    in time, and late-packed orders nobody chose a new time for. Every
+    notice has a dedupe key, so running it again sends nothing twice."""
     now = _now()
     return {
         "pickups_opened": _windows_opening(db, now),
         "pickup_reminders": _reminders(db, now),
         "pickups_not_picked": _windows_ending(db, now),
         "pickups_not_ready": _not_ready(db, now),
+        "pickups_no_new_time": _no_new_time(db, now),
     }
+
+
+def _key(name: str, so: StoreOrder) -> str:
+    """A notice's dedupe key; a moved pickup time is a new window, so its
+    reminders go out again."""
+    return f"{name}:{so.id}" + (":moved" if so.pickup_moved_at is not None else "")
 
 
 def _windows_opening(db: Session, now: datetime) -> int:
@@ -347,10 +441,12 @@ def _windows_opening(db: Session, now: datetime) -> int:
             StoreOrder.pickup_starts_at > now - timedelta(hours=1),
             StoreOrder.pickup_ends_at > now,
             StoreOrder.ready_at < StoreOrder.pickup_starts_at - timedelta(minutes=5),
+            # Moved to a time that had already started: they chose it, no need to say.
+            or_(StoreOrder.pickup_moved_at.is_(None), StoreOrder.pickup_moved_at < StoreOrder.pickup_starts_at - timedelta(minutes=5)),
         )
         .all()
     )
-    notify_many(db, [Notice(_customer_id(db, so), "pickup_open", _ctx(db, so), f"pickup_open:{so.id}") for so in rows])
+    notify_many(db, [Notice(_customer_id(db, so), "pickup_open", _ctx(db, so), _key("pickup_open", so)) for so in rows])
     return len(rows)
 
 
@@ -367,13 +463,13 @@ def _reminders(db: Session, now: datetime) -> int:
         )
         .all()
     ):
-        notices.append(Notice(_customer_id(db, so), "pickup_reminder", _ctx(db, so), f"pickup_1h:{so.id}"))
+        notices.append(Notice(_customer_id(db, so), "pickup_reminder", _ctx(db, so), _key("pickup_1h", so)))
     # 15 minutes left: the extra hour is offered, or it's the last reminder.
     for so in _ready(db).filter(StoreOrder.pickup_ends_at <= now + timedelta(minutes=15), StoreOrder.pickup_ends_at > now).all():
         if so.pickup_extended_at is None:
-            notices.append(Notice(_customer_id(db, so), "pickup_last_call", _ctx(db, so), f"pickup_15m:{so.id}"))
+            notices.append(Notice(_customer_id(db, so), "pickup_last_call", _ctx(db, so), _key("pickup_15m", so)))
         else:
-            notices.append(Notice(_customer_id(db, so), "pickup_final", _ctx(db, so), f"pickup_final:{so.id}"))
+            notices.append(Notice(_customer_id(db, so), "pickup_final", _ctx(db, so), _key("pickup_final", so)))
     notify_many(db, notices)
     return len(notices)
 
@@ -381,20 +477,23 @@ def _reminders(db: Session, now: datetime) -> int:
 def _windows_ending(db: Session, now: datetime, limit: int = 50) -> int:
     """The window ended without a handover: "not picked". The stock goes
     back on sale. A card order isn't refunded and the farm is paid for it; a
-    cash order wasn't paid, and counts towards paying in the app."""
-    ids = [i for (i,) in _ready(db).with_entities(StoreOrder.id).filter(StoreOrder.pickup_ends_at <= now).order_by(StoreOrder.pickup_ends_at).limit(limit)]
+    cash order wasn't paid, and counts towards paying in the app.
+    Except an order the farm packed late, when the customer neither added the
+    extra hour nor chose a new time: it's cancelled with everything back
+    (2026-12-05). Orders waiting for a new time have no window (_no_new_time)."""
+    ending = _ready(db).filter(StoreOrder.pickup_ends_at <= now, StoreOrder.pickup_choose_by.is_(None))
+    ids = [i for (i,) in ending.with_entities(StoreOrder.id).order_by(StoreOrder.pickup_ends_at).limit(limit)]
     done = 0
     for store_order_id in ids:
         # One at a time, locked: a handover at the last moment wins, and two
         # job runs can't both do it.
-        so = (
-            _ready(db)
-            .filter(StoreOrder.id == store_order_id, StoreOrder.pickup_ends_at <= now)
-            .with_for_update(skip_locked=True)
-            .first()
-        )
+        so = ending.filter(StoreOrder.id == store_order_id).with_for_update(skip_locked=True).first()
         if so is None:
             db.rollback()
+            continue
+        if so.packed_late and so.pickup_moved_at is None and so.pickup_extended_at is None:
+            if orders.cancel_for_late_farm(db, so, "not_picked"):
+                done += 1
             continue
         try:
             payment = _payment(db, so)
@@ -434,9 +533,11 @@ def _windows_ending(db: Session, now: datetime, limit: int = 50) -> int:
 
 
 def _not_ready(db: Session, now: datetime) -> int:
-    """The farm hasn't packed it by the end of the customer's pickup time (or,
-    for an order without one, within a day): the customer is told they can
-    cancel with everything back (orders.cancel_terms)."""
+    """The farm hasn't packed it by the START of the customer's pickup time
+    (2026-12-05; it was the end), or, for an order without one, within a day:
+    the customer can now cancel with everything back (orders.cancel_terms).
+    They're told only that it isn't packed yet (the Cancel button speaks for
+    itself, the user's choice); the farm is told everything."""
     waiting = (
         db.query(StoreOrder)
         .filter(
@@ -447,25 +548,48 @@ def _not_ready(db: Session, now: datetime) -> int:
         )
     )
     rows = waiting.filter(
-        StoreOrder.pickup_ends_at.isnot(None),
-        StoreOrder.pickup_ends_at <= now,
-        StoreOrder.pickup_ends_at > now - timedelta(days=1),
+        StoreOrder.pickup_starts_at.isnot(None),
+        StoreOrder.pickup_starts_at <= now,
+        StoreOrder.pickup_starts_at > now - timedelta(days=1),
     ).all() + waiting.filter(
-        StoreOrder.pickup_ends_at.is_(None),
+        StoreOrder.pickup_starts_at.is_(None),
         StoreOrder.released_to_farmer_at <= now - NOT_READY_LIMIT,
         StoreOrder.released_to_farmer_at > now - NOT_READY_LIMIT - timedelta(days=1),
     ).all()
     notices = []
     for so in rows:
-        payment = _payment(db, so)
-        refund = orders.farm_cancel_amounts(db, so)[0] if so.status == "paid" and not orders._is_cash(payment) else 0.0
+        customer_id = _customer_id(db, so)
         notices.append(
-            Notice(
-                _customer_id(db, so),
-                "order_not_ready",
-                {"farm_name": so.farm_name, "order_id": str(so.order_id), "refund": refund, "had_time": so.pickup_ends_at is not None},
-                f"order_not_ready:{so.id}",
-            )
+            Notice(customer_id, "order_not_ready", {"farm_name": so.farm_name, "order_id": str(so.order_id)}, f"order_not_ready:{so.id}")
         )
+        if so.pickup_starts_at is not None:
+            payment = _payment(db, so)
+            cash = orders._is_cash(payment)
+            fee = 0.0 if cash or so.status != "paid" else orders.farm_late_amounts(db, so)[1]
+            notices.append(
+                Notice(
+                    so.farmer_id,
+                    "farm_running_late",
+                    {"customer_first": _first_name(db.get(Profile, customer_id)), "starts_at": so.pickup_starts_at, "fee": fee},
+                    f"farm_running_late:{so.id}",
+                )
+            )
     notify_many(db, notices)
-    return len(notices)
+    return len(rows)
+
+
+def _no_new_time(db: Session, now: datetime, limit: int = 50) -> int:
+    """Packed after the customer's pickup time ended, and they chose no new
+    time within NEW_TIME_LIMIT: cancelled with everything back, and the farm
+    pays Stripe's fee (orders.cancel_for_late_farm)."""
+    expired = _ready(db).filter(StoreOrder.pickup_choose_by.isnot(None), StoreOrder.pickup_choose_by <= now)
+    ids = [i for (i,) in expired.with_entities(StoreOrder.id).order_by(StoreOrder.pickup_choose_by).limit(limit)]
+    done = 0
+    for store_order_id in ids:
+        so = expired.filter(StoreOrder.id == store_order_id).with_for_update(skip_locked=True).first()
+        if so is None:
+            db.rollback()
+            continue
+        if orders.cancel_for_late_farm(db, so, "no_time"):
+            done += 1
+    return done

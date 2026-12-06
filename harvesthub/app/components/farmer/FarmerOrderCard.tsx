@@ -41,6 +41,14 @@ export function FarmerOrderCard({ order, busy, onMarkReady, onHandOver, onCancel
   const onItsWay = order.status === 'out_for_delivery';
   const placed = new Date(order.placed_at);
   const notOpenYet = ready && !!order.pickup_starts_at && new Date(order.pickup_starts_at).getTime() > Date.now();
+  // The farm is late (2026-12-05): spelled out in full on the farm's side.
+  const who = order.customer_name ?? 'The customer';
+  const lateFee = order.late_fee ?? 0;
+  const feeLine = lateFee > 0 ? ` and the payment processing fee of $${lateFee.toFixed(2)} comes off your payout` : '';
+  const lateToPack =
+    toPrepare && !isDelivery && !!order.pickup_starts_at && new Date(order.pickup_starts_at).getTime() <= Date.now();
+  const waitingForTime = ready && !!order.pickup_choose_by;
+  const lateNotTakenOn = ready && !!order.packed_late && !order.pickup_moved && !order.pickup_extended && !waitingForTime;
   const pickupWindow =
     ready && order.pickup_starts_at && order.pickup_ends_at
       ? notOpenYet
@@ -135,7 +143,26 @@ export function FarmerOrderCard({ order, busy, onMarkReady, onHandOver, onCancel
         </Text>
       ) : null}
 
-      {ready ? (
+      {lateToPack && order.pickup_starts_at ? (
+        <Text style={styles.cancelNote}>
+          You&apos;re late: {who}&apos;s pickup time started at {clock(order.pickup_starts_at)}. Until you mark it ready, they can
+          cancel for a full refund{feeLine}.
+        </Text>
+      ) : null}
+      {waitingForTime && order.pickup_choose_by ? (
+        <Text style={styles.cancelNote}>
+          Packed after {who}&apos;s pickup time ended. They choose a new time by {dayAndClock(order.pickup_choose_by)}, or cancel. If
+          they cancel or don&apos;t choose, they get a full refund{feeLine}.
+        </Text>
+      ) : null}
+      {lateNotTakenOn ? (
+        <Text style={styles.cancelNote}>
+          Packed late. {who} can&apos;t cancel now. If they don&apos;t come, and don&apos;t add an hour or choose a new time, they
+          get a full refund{feeLine}.
+        </Text>
+      ) : null}
+      {ready && order.pickup_moved ? <Text style={styles.waiting}>{who} chose a new pickup time.</Text> : null}
+      {ready && !waitingForTime ? (
         <Text style={styles.waiting}>
           {pickupWindow ?? 'Waiting for the customer to pick up.'} When they arrive, ask for their 4-digit code.
         </Text>

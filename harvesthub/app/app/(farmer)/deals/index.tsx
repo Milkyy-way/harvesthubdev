@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../../constants/theme';
+import { LearnLink } from '../../../components/learn/LearnLink';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { DEAL_STATUS_LABELS, OPEN_DEAL_STATUSES, type Deal, type DealRecord } from '../../../types/deals';
@@ -66,8 +67,9 @@ export default function DealsScreen() {
         ListHeaderComponent={
           <>
             <Text style={styles.intro}>
-              Set a lower price that customers get only if enough of them join before it closes. Nobody pays unless the goal is reached.
+              Set a lower price that customers get only if enough of them join before it closes. Nobody pays unless the minimum joins.
             </Text>
+            <LearnLink label="How group deals work" href="/(farmer)/learn/deals" />
             <Pressable style={styles.newButton} onPress={() => router.push('/(farmer)/deals/new' as Href)}>
               <MaterialIcons name="add" size={18} color={colors.white} />
               <Text style={styles.newText}>New deal</Text>
@@ -77,7 +79,7 @@ export default function DealsScreen() {
               <View style={styles.record}>
                 <Text style={styles.recordTitle}>Your record</Text>
                 <Text style={styles.recordLine}>
-                  {record.deals_unlocked} reached the goal · {record.deals_expired} missed · {record.deals_cancelled} cancelled
+                  {record.deals_unlocked} went ahead · {record.deals_expired} missed · {record.deals_cancelled} cancelled
                   {record.orders_not_filled > 0 ? ` · ${record.orders_not_filled} orders not filled` : ''}
                 </Text>
                 {record.tip ? <Text style={styles.recordTip}>{record.tip}</Text> : null}
@@ -105,7 +107,7 @@ export default function DealsScreen() {
                   {item.product_name}
                 </Text>
                 <Text style={styles.detail}>
-                  {item.share_label} · ${item.payout.share_price.toFixed(2)} · {item.households} of {item.goal} households
+                  {item.share_label} · ${item.payout.share_price.toFixed(2)} · {item.households} of {item.goal} customers
                 </Text>
                 <Text style={[styles.status, open && styles.statusOpen]}>{DEAL_STATUS_LABELS[item.status]}</Text>
               </View>

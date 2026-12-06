@@ -54,6 +54,14 @@ class FarmerOrderOut(BaseModel):
     pickup_starts_at: Optional[str] = None
     pickup_ends_at: Optional[str] = None
     pickup_extended: bool = False
+    # The farm was late (2026-12-05): packed after the customer's time started;
+    # the customer moved the time; packed after it ended, they choose a new
+    # time by pickup_choose_by (or cancel). late_fee: what the farm pays if the
+    # customer gets everything back because it was late (Stripe's fee; 0 for cash).
+    packed_late: bool = False
+    pickup_moved: bool = False
+    pickup_choose_by: Optional[str] = None
+    late_fee: float = 0
     completed_at: Optional[str] = None
     not_picked_at: Optional[str] = None
     # Can enter the customer's code now: while it waits for pickup, and for a

@@ -57,12 +57,23 @@ class StockItemOut(BaseModel):
     fill: float
 
 
+class SetupOut(BaseModel):
+    """The "Get your farm ready" checklist (2026-12-05): each one true once done."""
+
+    profile: bool  # a farm photo and a few words about the farm
+    pickup_hours: bool
+    product: bool
+    delivery: bool  # optional: delivers, to homes or to pods
+    deal: bool  # optional: has published a group deal
+
+
 class FarmerHomeOut(BaseModel):
     attention: list[AttentionOut]
     orders: HomeOrdersOut
     deliveries: list[HomeRunOut]
     stock: list[StockItemOut]
     deals: list[DealOut]
+    setup: SetupOut
 
 
 # --- Dashboard -----------------------------------------------------------------------------

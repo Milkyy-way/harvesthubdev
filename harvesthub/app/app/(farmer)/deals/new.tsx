@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { View, Text, ScrollView, Pressable, Switch, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,6 @@ import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { TextField } from '../../../components/TextField';
-import { DealPayoutPanel } from '../../../components/farmer/DealPayoutPanel';
 import type { Deal, DealForm, DealPreview, DealSetup } from '../../../types/deals';
 
 const LENGTHS = [3, 5, 7];
@@ -25,7 +24,7 @@ const dayLabel = (key: string) =>
   new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
 const money = (n: number) => `$${n.toFixed(2)}`;
-const closesLabel = (iso: string) =>
+const when = (iso: string) =>
   new Date(iso).toLocaleString('en-US', {
     weekday: 'short',
     month: 'short',
@@ -35,11 +34,11 @@ const closesLabel = (iso: string) =>
     timeZone: 'America/New_York',
   });
 
-// Create a group deal, or finish a draft (?id=). Simplified 2026-12-02 (the
-// user found it full of jargon): four plain questions with good defaults, a
-// sentence saying what happens, and everything else under "More options".
-// The rules and what's saved are unchanged; the API still checks it all as
-// the farmer types.
+// Create a group deal, or finish a draft (?id=). Reworked 2026-12-05 after the
+// owner's test: every setting is on the screen in the order a farmer thinks it
+// through (what, price, how many customers, when they can join, the ready day,
+// what if too few join), nothing hidden under "More options", and the summary
+// says what happens and what the farm earns at the minimum and the maximum.
 export default function NewDealScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -58,7 +57,6 @@ export default function NewDealScreen() {
   const [windowDays, setWindowDays] = useState(5);
   const [fulfillment, setFulfillment] = useState<string | null>(null);
   const [fallback, setFallback] = useState(true);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [preview, setPreview] = useState<DealPreview | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -85,7 +83,7 @@ export default function NewDealScreen() {
           setFallback(d.subscriber_fallback);
         } else {
           setGoal(String(res.data.suggested_goal));
-          setCapacity(String(Math.ceil(res.data.suggested_goal * 1.5)));
+          setCapacity(String(res.data.suggested_goal * 2));
         }
       } catch (err) {
         Alert.alert("Couldn't open the deal form", apiErrorMessage(err, 'Please try again.'));
@@ -146,14 +144,19 @@ export default function NewDealScreen() {
     if (next) setDealPrice((next.price * 0.8).toFixed(2));
   };
 
+  // Until the farmer sets the maximum themselves, it follows the minimum.
   const changeGoal = (text: string) => {
     setGoal(text);
     const value = whole(text);
-    if (!capacityEdited && value > 0) setCapacity(String(Math.ceil(value * 1.5)));
+    if (!capacityEdited && value > 0) setCapacity(String(value * 2));
   };
-  const stepGoal = (by: number) => {
-    const value = whole(goal);
-    changeGoal(String(Math.max(1, (value > 0 ? value : 0) + by)));
+  const changeCapacity = (text: string) => {
+    setCapacity(text);
+    setCapacityEdited(true);
+  };
+  const step = (text: string, by: number) => {
+    const value = whole(text);
+    return String(Math.max(1, (value > 0 ? value : 0) + by));
   };
 
   const saveDraft = async (): Promise<string | null> => {
@@ -194,7 +197,7 @@ export default function NewDealScreen() {
     if (!preview) return;
     Alert.alert(
       'Publish this deal?',
-      `${preview.payout.reserved_quantity} ${listing?.unit ?? ''} come out of your regular stock while it runs. After this you can only lower the price, lower the goal or add more.`,
+      `${preview.payout.reserved_quantity} ${listing?.unit ?? ''} are held from your stock while it runs. After publishing you can lower the price, lower the minimum or raise the maximum.`,
       [
         { text: 'Not yet', style: 'cancel' },
         { text: 'Publish', onPress: publish },
@@ -219,6 +222,7 @@ export default function NewDealScreen() {
     ? DISCOUNTS.find((pct) => dealPrice === (listing.price * (1 - pct / 100)).toFixed(2)) ?? null
     : null;
   const size = Number(shareSize) || 1;
+  const portionUnit = listing ? (listing.unit === 'each' ? (size === 1 ? 'item' : 'items') : listing.unit) : '';
   const what = listing
     ? listing.unit === 'each'
       ? `${size === 1 ? 'one' : size} ${listing.name.toLowerCase()}`
@@ -226,6 +230,7 @@ export default function NewDealScreen() {
     : '';
   const goalValue = whole(goal);
   const capacityValue = whole(capacity);
+  const pay = preview?.payout;
 
   return (
     <View style={styles.container}>
@@ -242,13 +247,14 @@ export default function NewDealScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.intro}>
-          Offer a lower price that customers get only if enough of them join. If not enough join, nobody pays and nothing
-          changes.
+          Offer a lower price that happens only if enough customers join. If too few join, nobody pays and your stock goes back
+          on sale.
         </Text>
 
+        {/* 1. What, and how much of it each customer gets */}
         <Question n={1} title="What are you selling?" />
         {setup.listings.length === 0 ? (
-          <Text style={styles.caption}>Group deals are for vegetables, fruits and herbs. Add one to your products first.</Text>
+          <Text style={styles.caption}>Add a product first, then come back to make a deal on it.</Text>
         ) : (
           <View style={styles.chips}>
             {setup.listings.map((l) => (
@@ -257,14 +263,35 @@ export default function NewDealScreen() {
           </View>
         )}
         {listing ? (
-          <Text style={styles.caption}>
-            Your price {money(listing.price)} / {listing.unit} · {listing.quantity_available} in stock
-          </Text>
-        ) : null}
-
-        {listing ? (
           <>
-            <Question n={2} title="How much off?" />
+            <Text style={styles.caption}>
+              Your price {money(listing.price)} / {listing.unit} · {listing.quantity_available} in stock
+            </Text>
+
+            <Text style={[styles.fieldLabel, styles.spaced]}>Each customer gets</Text>
+            <View style={styles.inlineRow}>
+              <View style={styles.smallField}>
+                <TextField
+                  value={shareSize}
+                  onChangeText={setShareSize}
+                  keyboardType="decimal-pad"
+                  placeholder="1"
+                  accessibilityLabel={`Each customer gets, in ${portionUnit}`}
+                />
+              </View>
+              <Text style={styles.unitText}>{portionUnit}</Text>
+            </View>
+            <Text style={styles.captionTight}>Leave it at 1, or make it a bigger portion, like 2.5 for a 2.5 lb bag.</Text>
+
+            <Text style={[styles.fieldLabel, styles.spaced]}>Each customer can buy</Text>
+            <View style={styles.chips}>
+              {PER_CUSTOMER.map((n) => (
+                <Chip key={n} label={n === 1 ? '1 only' : `Up to ${n}`} selected={maxUnits === n} onPress={() => setMaxUnits(n)} />
+              ))}
+            </View>
+
+            {/* 2. Price */}
+            <Question n={2} title="What's the deal price?" />
             <View style={styles.chips}>
               {DISCOUNTS.map((pct) => (
                 <Chip
@@ -277,150 +304,165 @@ export default function NewDealScreen() {
                   }}
                 />
               ))}
-              <Chip label="Set a price" selected={customPrice || (pickedDiscount === null && !!dealPrice)} onPress={() => setCustomPrice(true)} />
+              <Chip label="Set my own price" selected={customPrice || (pickedDiscount === null && !!dealPrice)} onPress={() => setCustomPrice(true)} />
             </View>
             {customPrice || (pickedDiscount === null && !!dealPrice) ? (
               <View style={styles.inline}>
-                <Text style={styles.fieldLabel}>Deal price ($ / {listing.unit})</Text>
-                <TextField value={dealPrice} onChangeText={setDealPrice} keyboardType="decimal-pad" placeholder="0.00" />
+                <TextField
+                  label={`Deal price ($ / ${listing.unit})`}
+                  value={dealPrice}
+                  onChangeText={setDealPrice}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                />
               </View>
             ) : null}
-            {preview ? (
+            {pay ? (
               <Text style={styles.answer}>
-                Customers pay {money(preview.payout.share_price)} instead of {money(preview.payout.regular_share_price)} (
-                {preview.payout.discount_percent.toFixed(0)}% off).
+                Customers pay {money(pay.share_price)} for {what} instead of {money(pay.regular_share_price)} (
+                {pay.discount_percent.toFixed(0)}% off).
               </Text>
             ) : null}
 
-            <Question n={3} title="How many customers need to join?" />
-            <View style={styles.stepper}>
-              <Pressable style={styles.stepButton} onPress={() => stepGoal(-1)} accessibilityLabel="Fewer customers" hitSlop={6}>
-                <MaterialIcons name="remove" size={20} color={colors.primary} />
-              </Pressable>
-              <View style={styles.stepValue}>
-                <TextField value={goal} onChangeText={changeGoal} keyboardType="number-pad" placeholder="10" />
-              </View>
-              <Pressable style={styles.stepButton} onPress={() => stepGoal(1)} accessibilityLabel="More customers" hitSlop={6}>
-                <MaterialIcons name="add" size={20} color={colors.primary} />
-              </Pressable>
-              <Text style={styles.stepUnit}>customers</Text>
+            {/* 3. How many customers */}
+            <Question n={3} title="How many customers?" />
+            <View style={styles.pair}>
+              <Counter
+                label="Minimum"
+                value={goal}
+                onChange={changeGoal}
+                onStep={(by) => changeGoal(step(goal, by))}
+              />
+              <Counter
+                label="Maximum"
+                value={capacity}
+                onChange={changeCapacity}
+                onStep={(by) => changeCapacity(step(capacity, by))}
+              />
             </View>
             <Text style={styles.caption}>
+              The deal goes ahead once the minimum joins. Joining stops when the maximum is reached.
+            </Text>
+            <Text style={styles.captionTight}>
               {setup.avg_weekly_households > 0
-                ? `About ${setup.avg_weekly_households} customers order from you in a week, so ${setup.suggested_goal} is a goal you can reach.`
-                : 'You have no recent orders to go on yet, so a smaller goal is safer.'}
+                ? `About ${setup.avg_weekly_households} customers order from you in a week.`
+                : 'You have no recent orders to go on yet, so a small minimum is safer.'}
             </Text>
 
+            {/* 4. When customers can join */}
+            <Question n={4} title="When can customers join?" />
+            <Text style={styles.fieldLabel}>Opens</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsLine}>
+              <Chip
+                label="Right away"
+                selected={startDate === null}
+                onPress={() => {
+                  setStartDate(null);
+                  setFulfillment(null);
+                }}
+              />
+              {startChoices.map((d) => (
+                <Chip
+                  key={d}
+                  label={dayLabel(d)}
+                  selected={startDate === d}
+                  onPress={() => {
+                    setStartDate(d);
+                    setFulfillment(null);
+                  }}
+                />
+              ))}
+            </ScrollView>
+            <Text style={[styles.fieldLabel, styles.spaced]}>Open to everyone for</Text>
+            <View style={styles.chips}>
+              {LENGTHS.map((n) => (
+                <Chip
+                  key={n}
+                  label={`${n} days`}
+                  selected={windowDays === n}
+                  onPress={() => {
+                    setWindowDays(n);
+                    setFulfillment(null);
+                  }}
+                />
+              ))}
+            </View>
+            <Text style={styles.caption}>
+              Harvest Pass members get the first 24 hours.
+              {preview ? ` Joining closes ${when(preview.deadline_at)} ET.` : ''}
+            </Text>
+
+            {/* 5. The ready day */}
+            <Question n={5} title="Ready for pickup or delivery on" />
             {preview ? (
               <>
-                <Question n={4} title="When do customers get it?" />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsLine}>
                   {fulfillmentChoices.map((d) => (
                     <Chip key={d} label={dayLabel(d)} selected={preview.fulfillment_date === d} onPress={() => setFulfillment(d)} />
                   ))}
                 </ScrollView>
-                <Text style={styles.caption}>Customers can join until {closesLabel(preview.deadline_at)} ET.</Text>
+                <Text style={styles.caption}>The day customers collect it from you, or you deliver it.</Text>
               </>
-            ) : null}
+            ) : (
+              <Text style={styles.captionTight}>Choose the price and customers first.</Text>
+            )}
 
-            {preview && goalValue > 0 ? (
-              <View style={styles.summary}>
-                <Text style={styles.summaryTitle}>What happens</Text>
-                <Text style={styles.summaryText}>
-                  If {goalValue} customers join by {closesLabel(preview.deadline_at)}, each pays {money(preview.payout.share_price)} for{' '}
-                  {what} instead of {money(preview.payout.regular_share_price)}. They get it {dayLabel(preview.fulfillment_date)}.
-                </Text>
-                <Text style={styles.summaryEarn}>
-                  You earn about {money(preview.payout.net_at_goal)}
-                  {capacityValue > goalValue ? `, or up to ${money(preview.payout.net_at_capacity)} if all ${capacityValue} go` : ''}.
+            {/* 6. Too few join */}
+            <Question n={6} title="If too few customers join" />
+            <View style={styles.toggleRow}>
+              <View style={styles.flex1}>
+                <Text style={styles.toggleLabel}>Offer members your regular price</Text>
+                <Text style={styles.captionPlain}>
+                  Harvest Pass members who joined can still buy it at your regular price for 24 hours.
                 </Text>
               </View>
-            ) : null}
+              <Switch
+                value={fallback}
+                onValueChange={setFallback}
+                trackColor={{ false: colors.border, true: colors.primaryMid }}
+                thumbColor={colors.white}
+                accessibilityLabel="If too few customers join, offer members your regular price"
+              />
+            </View>
 
-            <Pressable style={styles.moreToggle} onPress={() => setMoreOpen(!moreOpen)} accessibilityRole="button" accessibilityState={{ expanded: moreOpen }}>
-              <Text style={styles.moreText}>More options</Text>
-              <MaterialIcons name={moreOpen ? 'expand-less' : 'expand-more'} size={22} color={colors.primary} />
-            </Pressable>
+            {preview && pay && goalValue > 0 && capacityValue > 0 ? (
+              <View style={styles.summary}>
+                <Text style={styles.summaryTitle}>What happens</Text>
+                <Bullet>
+                  Harvest Pass members can join {startDate === null ? 'right away' : `from ${when(preview.member_opens_at)}`}, and
+                  everyone from {when(preview.public_opens_at)}.
+                </Bullet>
+                <Bullet>
+                  Customers can join until {when(preview.deadline_at)} ET, or until {capacityValue} have joined.
+                </Bullet>
+                <Bullet>
+                  Once {goalValue} join, the deal is on: each pays {money(pay.share_price)} for {what} instead of{' '}
+                  {money(pay.regular_share_price)}, and nobody can drop out.
+                </Bullet>
+                <Bullet>
+                  Cards are charged when joining closes. You have it ready on {dayLabel(preview.fulfillment_date)}.
+                </Bullet>
+                <Bullet>
+                  If fewer than {goalValue} join, nobody pays
+                  {fallback ? ', and members who joined can buy it at your regular price for a day' : ''}.
+                </Bullet>
+                <Bullet>
+                  {pay.reserved_quantity} {listing.unit} are held from your stock while it runs. Whatever isn&apos;t sold goes back on
+                  sale.
+                </Bullet>
 
-            {moreOpen ? (
-              <View style={styles.more}>
-                <Text style={styles.fieldLabel}>Each customer gets ({listing.unit})</Text>
-                <TextField value={shareSize} onChangeText={setShareSize} keyboardType="decimal-pad" placeholder="1" />
-                <Text style={styles.captionTight}>For a 2.5 lb bag, enter 2.5. Otherwise leave it at 1.</Text>
-
-                <Text style={[styles.fieldLabel, styles.spaced]}>Most you can supply</Text>
-                <TextField
-                  value={capacity}
-                  onChangeText={(text) => {
-                    setCapacity(text);
-                    setCapacityEdited(true);
-                  }}
-                  keyboardType="number-pad"
-                  placeholder="15"
-                />
-                <Text style={styles.captionTight}>More customers can keep joining after the goal, up to this many.</Text>
-
-                <Text style={[styles.fieldLabel, styles.spaced]}>Limit per customer</Text>
-                <View style={styles.chips}>
-                  {PER_CUSTOMER.map((n) => (
-                    <Chip key={n} label={String(n)} selected={maxUnits === n} onPress={() => setMaxUnits(n)} />
-                  ))}
-                </View>
-
-                <Text style={[styles.fieldLabel, styles.spaced]}>Start</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsLine}>
-                  <Chip
-                    label="Right away"
-                    selected={startDate === null}
-                    onPress={() => {
-                      setStartDate(null);
-                      setFulfillment(null);
-                    }}
+                <View style={styles.earn}>
+                  <Text style={styles.earnTitle}>If the deal happens, you earn</Text>
+                  <EarnRow
+                    label={`At the minimum: ${goalValue} ${goalValue === 1 ? 'customer' : 'customers'}, 1 each`}
+                    value={money(pay.net_at_goal)}
                   />
-                  {startChoices.map((d) => (
-                    <Chip
-                      key={d}
-                      label={dayLabel(d)}
-                      selected={startDate === d}
-                      onPress={() => {
-                        setStartDate(d);
-                        setFulfillment(null);
-                      }}
-                    />
-                  ))}
-                </ScrollView>
-                <Text style={styles.captionTight}>Harvest Pass members get the first 24 hours, then everyone can join.</Text>
-
-                <Text style={[styles.fieldLabel, styles.spaced]}>Then open to everyone for</Text>
-                <View style={styles.chips}>
-                  {LENGTHS.map((n) => (
-                    <Chip
-                      key={n}
-                      label={`${n} days`}
-                      selected={windowDays === n}
-                      onPress={() => {
-                        setWindowDays(n);
-                        setFulfillment(null);
-                      }}
-                    />
-                  ))}
-                </View>
-
-                <View style={styles.toggleRow}>
-                  <View style={styles.flex1}>
-                    <Text style={styles.toggleLabel}>If it doesn&apos;t reach the goal</Text>
-                    <Text style={styles.captionPlain}>Let Harvest Pass members who joined buy it at your regular price for a day.</Text>
-                  </View>
-                  <Switch
-                    value={fallback}
-                    onValueChange={setFallback}
-                    trackColor={{ false: colors.border, true: colors.primaryMid }}
-                    thumbColor={colors.white}
-                    accessibilityLabel="If it doesn't reach the goal, offer members your regular price"
+                  <EarnRow
+                    label={`At the maximum: ${capacityValue} customers, ${maxUnits === 1 ? '1 each' : `${maxUnits} each`}`}
+                    value={money(pay.net_at_capacity)}
                   />
+                  <Text style={styles.earnNote}>After HarvestHub&apos;s {Math.round(pay.commission_rate * 100)}% commission.</Text>
                 </View>
-
-                {preview ? <DealPayoutPanel payout={preview.payout} goal={Number(goal)} capacity={Number(capacity)} /> : null}
               </View>
             ) : null}
 
@@ -474,6 +516,54 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
   );
 }
 
+// A number the farmer can type or nudge with − and +.
+function Counter({
+  label,
+  value,
+  onChange,
+  onStep,
+}: {
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+  onStep: (by: number) => void;
+}) {
+  return (
+    <View style={styles.counter}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.stepper}>
+        <Pressable style={styles.stepButton} onPress={() => onStep(-1)} accessibilityLabel={`${label}: one fewer`} hitSlop={6}>
+          <MaterialIcons name="remove" size={20} color={colors.primary} />
+        </Pressable>
+        <View style={styles.stepValue}>
+          <TextField value={value} onChangeText={onChange} keyboardType="number-pad" accessibilityLabel={`${label} customers`} />
+        </View>
+        <Pressable style={styles.stepButton} onPress={() => onStep(1)} accessibilityLabel={`${label}: one more`} hitSlop={6}>
+          <MaterialIcons name="add" size={20} color={colors.primary} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function Bullet({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.bullet}>
+      <Text style={styles.bulletDot}>•</Text>
+      <Text style={styles.summaryText}>{children}</Text>
+    </View>
+  );
+}
+
+function EarnRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.earnRow}>
+      <Text style={styles.earnLabel}>{label}</Text>
+      <Text style={styles.earnValue}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   center: { alignItems: 'center', justifyContent: 'center' },
@@ -488,7 +578,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontFamily: fonts.headline, fontSize: 17, color: colors.text },
   content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   intro: { fontSize: 14, lineHeight: 20, color: colors.text },
-  question: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.sm },
+  question: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xl, marginBottom: spacing.sm },
   qNumber: {
     width: 24,
     height: 24,
@@ -501,31 +591,39 @@ const styles = StyleSheet.create({
   qTitle: { flex: 1, fontFamily: fonts.headline, fontSize: 18, color: colors.text },
   flex1: { flex: 1 },
   inline: { marginTop: spacing.sm },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  smallField: { width: 96 },
+  unitText: { fontSize: 14.5, color: colors.text },
   fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: spacing.xs },
   spaced: { marginTop: spacing.md },
   caption: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginTop: spacing.sm },
   captionTight: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginTop: spacing.xs },
   captionPlain: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginTop: 2 },
   answer: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.primaryDark, marginTop: spacing.sm },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  pair: { flexDirection: 'row', gap: spacing.md },
+  counter: { flex: 1 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepValue: { width: 80 },
-  stepUnit: { fontSize: 14, color: colors.text },
-  summary: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.lg },
+  stepValue: { flex: 1, maxWidth: 72 },
+  summary: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.xl },
   summaryTitle: { fontFamily: fonts.headlineBold, fontSize: 17, color: colors.primaryDark, marginBottom: spacing.xs },
-  summaryText: { fontSize: 14, lineHeight: 20, color: colors.text },
-  summaryEarn: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryDark, marginTop: spacing.xs },
-  moreToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.lg, alignSelf: 'flex-start', paddingVertical: 4 },
-  moreText: { fontSize: 15, fontWeight: '700', color: colors.primary },
-  more: { marginTop: spacing.sm },
+  bullet: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs },
+  bulletDot: { fontSize: 14, lineHeight: 20, color: colors.primaryDark },
+  summaryText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.text },
+  earn: { marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  earnTitle: { fontSize: 14.5, fontWeight: '700', color: colors.primaryDark, marginBottom: 2 },
+  earnRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 3 },
+  earnLabel: { flex: 1, fontSize: 13.5, lineHeight: 19, color: colors.text },
+  earnValue: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: colors.primaryDark, fontVariant: ['tabular-nums'] },
+  earnNote: { fontSize: 12, lineHeight: 17, color: colors.textMuted, marginTop: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   chipsLine: { gap: spacing.xs, paddingRight: spacing.md },
   chip: {
@@ -539,7 +637,7 @@ const styles = StyleSheet.create({
   chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 12.5, fontWeight: '600', color: colors.text },
   chipTextSelected: { color: colors.white },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   toggleLabel: { fontSize: 14.5, fontWeight: '700', color: colors.text },
   problem: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm },
   problemText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.danger },

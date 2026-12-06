@@ -14,10 +14,14 @@
 # Any jurisdiction outside DC/MD/VA has no defined rate — 0% is an explicit
 # fallback, not a guess, until that state's rules are actually researched.
 
+# "nonfood" (2026-12-05, migration 0046): things that aren't food, like soap,
+# candles and crafts (the Home & body category). They're taxed like any goods,
+# at the general sales tax rate. PLACEHOLDERS until the accountant confirms:
+# DC 6%, MD 6%, VA 5.3% (parts of VA charge 6% or 7%).
 TAX_RATES = {
-    "DC": {"raw": 0.0, "prepared": 0.10},
-    "MD": {"raw": 0.0, "prepared": 0.06},
-    "VA": {"raw": 0.01, "prepared": 0.06},  # prepared: temporary placeholder, confirm exact VA rate later
+    "DC": {"raw": 0.0, "prepared": 0.10, "nonfood": 0.06},
+    "MD": {"raw": 0.0, "prepared": 0.06, "nonfood": 0.06},
+    "VA": {"raw": 0.01, "prepared": 0.06, "nonfood": 0.053},  # prepared and nonfood: placeholders, confirm exact VA rates later
 }
 
 

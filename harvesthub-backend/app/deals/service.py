@@ -16,7 +16,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.categories.models import Category
 from app.core.pricing import FARMER_COMMISSION_RATE
 from app.deals.models import (
     ACTIVE,
@@ -41,11 +40,13 @@ from app.products.models import Product
 
 ET = ZoneInfo("America/New_York")
 
-# Produce only at launch: no eggs, meat or dairy.
-PRODUCE_SLUGS = ("vegetables", "fruits", "herbs")
+# Any product can be a group deal (2026-12-05): the farm decides what keeps well
+# enough between joining and the ready day. Before that, produce only.
 MIN_DISCOUNT, MAX_DISCOUNT = Decimal("0.10"), Decimal("0.40")
 SUGGESTED_MIN_DISCOUNT, SUGGESTED_MAX_DISCOUNT = Decimal("0.15"), Decimal("0.25")
-MIN_GOAL = 5
+# The fewest customers a deal can need (5 until 2026-12-05). The maximum counts
+# customers too, each taking 1 up to max_units portions.
+MIN_GOAL = 3
 MAX_UNITS_PER_HOUSEHOLD = 3
 MIN_WINDOW_DAYS, MAX_WINDOW_DAYS = 3, 14
 EARLY_ACCESS = timedelta(hours=24)
@@ -85,12 +86,17 @@ def _invalid(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
 
 
-def _reserved(capacity: int, share_size) -> int:
-    """Stock is counted in whole listing units, so a part-unit rounds up."""
-    return math.ceil(dec(capacity) * dec(share_size))
+def _reserved(capacity: int, max_units: int, share_size) -> int:
+    """Enough for the most customers each taking the most they can, so a deal
+    never oversells. Stock is counted in whole listing units, so a part-unit
+    rounds up."""
+    return math.ceil(dec(capacity) * dec(max_units) * dec(share_size))
 
 
-def _payout(regular_price, deal_price, share_size, goal: int, capacity: int) -> dict:
+def _payout(regular_price, deal_price, share_size, goal: int, capacity: int, max_units: int = 1) -> dict:
+    """What a deal earns if it happens: at least the minimum each taking one
+    portion (net_at_goal), at most the maximum each taking the most they can
+    (net_at_capacity)."""
     size = dec(share_size)
     regular = dec(regular_price)
     share = money(dec(deal_price) * size)
@@ -103,9 +109,9 @@ def _payout(regular_price, deal_price, share_size, goal: int, capacity: int) -> 
         "commission_rate": FARMER_COMMISSION_RATE,
         "net_per_share": float(money(share * keep)),
         "net_at_goal": float(money(share * goal * keep)),
-        "net_at_capacity": float(money(share * capacity * keep)),
+        "net_at_capacity": float(money(share * capacity * max_units * keep)),
         "regular_net_at_goal": float(money(regular_share * goal * keep)),
-        "reserved_quantity": _reserved(capacity, share_size),
+        "reserved_quantity": _reserved(capacity, max_units, share_size),
     }
 
 
@@ -161,9 +167,6 @@ def evaluate(db: Session, farmer_id, product: Product, payload: DealIn, now: dat
     errors: list[str] = []
     warnings: list[str] = []
 
-    category = db.get(Category, product.category_id)
-    if category is None or category.slug not in PRODUCE_SLUGS:
-        errors.append("Group deals are for vegetables, fruits and herbs for now.")
     if not product.is_active:
         errors.append("This product is hidden. Show it again to run a deal on it.")
 
@@ -174,21 +177,22 @@ def evaluate(db: Session, farmer_id, product: Product, payload: DealIn, now: dat
         errors.append("The deal price must be 10–40% below the regular price.")
     elif not SUGGESTED_MIN_DISCOUNT <= discount <= SUGGESTED_MAX_DISCOUNT:
         warnings.append("Most deals work best at 15–25% off.")
-    payout = _payout(product.price, payload.deal_price, payload.share_size, payload.goal, payload.capacity)
+    payout = _payout(product.price, payload.deal_price, payload.share_size, payload.goal, payload.capacity, payload.max_units)
     if dec(payout["share_price"]) < MIN_SHARE_PRICE:
         errors.append(f"Each customer must pay at least ${MIN_SHARE_PRICE}.")
 
     if payload.goal < MIN_GOAL:
-        errors.append(f"The goal must be at least {MIN_GOAL} customers.")
+        errors.append(f"The minimum must be at least {MIN_GOAL} customers.")
     if payload.capacity < payload.goal:
-        errors.append("'Most you can supply' must be at least the goal.")
+        errors.append("The maximum can't be lower than the minimum.")
     elif payload.capacity == payload.goal:
-        warnings.append("It will be full as soon as it reaches the goal, so nobody else can join.")
+        warnings.append("With the same minimum and maximum, nobody else can join once the deal is on.")
     if not 1 <= payload.max_units <= MAX_UNITS_PER_HOUSEHOLD:
         errors.append(f"Each customer can take 1 to {MAX_UNITS_PER_HOUSEHOLD}.")
     if payout["reserved_quantity"] > product.quantity_available:
+        each = f", up to {payload.max_units} each" if payload.max_units > 1 else ""
         errors.append(
-            f"This deal needs {payout['reserved_quantity']} {product.unit} set aside, "
+            f"This deal needs {payout['reserved_quantity']} {product.unit} set aside ({payload.capacity} customers{each}), "
             f"and you have {product.quantity_available} in stock."
         )
 
@@ -202,7 +206,7 @@ def evaluate(db: Session, farmer_id, product: Product, payload: DealIn, now: dat
     fulfillment = payload.fulfillment_date or _suggested_fulfillment(weekdays, deadline)
     days_after = (fulfillment - deadline.astimezone(ET).date()).days
     if not MIN_FULFILLMENT_DAYS <= days_after <= MAX_FULFILLMENT_DAYS:
-        errors.append(f"Customers must get their order {MIN_FULFILLMENT_DAYS} to {MAX_FULFILLMENT_DAYS} days after the deadline.")
+        errors.append(f"The ready day must be {MIN_FULFILLMENT_DAYS} to {MAX_FULFILLMENT_DAYS} days after joining closes.")
     elif weekdays and fulfillment.weekday() not in weekdays:
         warnings.append("You don't deliver that day, so customers could only pick up.")
 
@@ -275,14 +279,14 @@ def offer_next(db: Session, deal: GroupDeal, moment: datetime) -> list:
     commit. Returns the notices to send once the caller has."""
     if deal.status not in OPEN_STATUSES or moment >= deal.deadline_at:
         return []
-    _, shares = counts(db, deal.id)
+    households, _ = counts(db, deal.id)
     live_offers = (
         db.query(func.count(GroupWaitlist.id))
         .filter(GroupWaitlist.deal_id == deal.id, GroupWaitlist.status == OFFERED, GroupWaitlist.offer_expires_at > moment)
         .scalar()
         or 0
     )
-    free = deal.capacity - shares - live_offers
+    free = deal.capacity - households - live_offers
     if free <= 0:
         return []
     waiting = (
@@ -319,7 +323,7 @@ def end_waitlist(db: Session, deal_id) -> None:
 
 
 def payout_of(deal: GroupDeal) -> dict:
-    return _payout(deal.regular_price, deal.deal_price, deal.share_size, deal.goal, deal.capacity)
+    return _payout(deal.regular_price, deal.deal_price, deal.share_size, deal.goal, deal.capacity, deal.max_units)
 
 
 def commission_rate() -> float:
@@ -432,14 +436,12 @@ def _advance(deal: GroupDeal, now: datetime) -> bool:
 
 
 def setup(db: Session, farmer_id) -> dict:
-    rows = (
-        db.query(Product, Category)
-        .join(Category, Category.id == Product.category_id)
+    listings = (
+        db.query(Product)
         .filter(Product.farmer_id == farmer_id, Product.is_active.is_(True))
         .order_by(func.lower(Product.name))
         .all()
     )
-    listings = [p for p, c in rows if c.slug in PRODUCE_SLUGS]
     average = _avg_weekly_households(db, farmer_id)
     return {
         "listings": [
@@ -455,7 +457,7 @@ def setup(db: Session, farmer_id) -> dict:
         ],
         "avg_weekly_households": average,
         "suggested_goal": max(MIN_GOAL, math.ceil(average * 1.1)),
-        "has_other_products": len(rows) > len(listings),
+        "has_other_products": False,  # every product can be a deal now
     }
 
 
@@ -589,7 +591,7 @@ def _context(db: Session, deal: GroupDeal, product: Product) -> dict:
 
 
 def change_published(db: Session, farmer_id, deal_id: str, payload: DealChangeIn) -> dict:
-    """Only in shoppers' favor: a lower price, a lower goal, or more shares.
+    """Only in shoppers' favor: a lower price, a lower minimum, or a higher maximum.
     Everyone who has joined gets the better terms, and hears about them."""
     moment = now()
     deal = _owned_deal(db, farmer_id, deal_id, lock=True)
@@ -607,20 +609,20 @@ def change_published(db: Session, farmer_id, deal_id: str, payload: DealChangeIn
         if (deal.regular_price - new_price) / deal.regular_price > MAX_DISCOUNT:
             raise _invalid("The deal price can't be more than 40% below the regular price.")
         if money(new_price * deal.share_size) < MIN_SHARE_PRICE:
-            raise _invalid(f"A share must cost at least ${MIN_SHARE_PRICE}.")
+            raise _invalid(f"Each customer must pay at least ${MIN_SHARE_PRICE}.")
         better_price = new_price < deal.deal_price
         deal.deal_price = new_price
     if payload.goal is not None:
         if payload.goal > deal.goal:
-            raise _invalid("You can lower the goal, but not raise it.")
+            raise _invalid("You can lower the minimum, but not raise it.")
         if payload.goal < MIN_GOAL:
-            raise _invalid(f"The goal must be at least {MIN_GOAL} households.")
+            raise _invalid(f"The minimum must be at least {MIN_GOAL} customers.")
         better_goal = payload.goal < deal.goal
         deal.goal = payload.goal
     if payload.capacity is not None:
         if payload.capacity < deal.capacity:
-            raise _invalid("You can add shares, but not take them away.")
-        needed = _reserved(payload.capacity, deal.share_size) - deal.reserved_quantity
+            raise _invalid("You can raise the maximum, but not lower it.")
+        needed = _reserved(payload.capacity, deal.max_units, deal.share_size) - deal.reserved_quantity
         if needed > product.quantity_available:
             raise _invalid(f"That needs {needed} more {deal.unit}, and you have {product.quantity_available} in stock.")
         product.quantity_available -= max(needed, 0)

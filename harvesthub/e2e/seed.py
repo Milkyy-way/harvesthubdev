@@ -43,7 +43,7 @@ PRODUCTS = {
     "B": [("ZZ Eggs", "eggs", 6.00, "dozen", 200, "raw", True),
           ("ZZ Apples", "fruits", 2.40, "lb", 300, "raw", False)],
     "C": [("ZZ Basil", "herbs", 3.00, "bunch", 200, "raw", False),
-          ("ZZ Honey", "honey", 12.00, "jar", 100, "raw", False)],
+          ("ZZ Honey", "pantry", 12.00, "jar", 100, "raw", False)],
 }
 
 

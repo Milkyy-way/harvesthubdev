@@ -247,7 +247,7 @@ export default function CheckoutScreen() {
               ) : (
                 <PaymentOption
                   icon="payments"
-                  label="Cash at pickup · no service fee"
+                  label="Cash at pickup"
                   selected={paymentMethod === 'cash_on_pickup'}
                   onPress={() => choosePaymentMethod('cash_on_pickup')}
                 />
@@ -256,7 +256,9 @@ export default function CheckoutScreen() {
           </View>
         ) : null}
 
-        {preview && preview.groups.length > 0 ? (
+        {/* Only once a way to pay is picked (2026-12-05): what it says depends
+            on it, and service fee lines only make sense when paying by card. */}
+        {preview && preview.groups.length > 0 && paymentMethod ? (
           <GoodToKnow
             farmNames={preview.groups.map((g) => g.farm_name)}
             pickup={preview.groups.some((g) => g.fulfillment_method === 'pickup')}
@@ -306,8 +308,8 @@ export default function CheckoutScreen() {
 // that took a third of the screen): only what matters before paying, one short
 // line each, in the page rather than the footer. Agreed to by the line under
 // the button; it's what HarvestHub relies on if a payment is disputed:
-// - pickup within 3 hours of "ready" (the extra hour is offered later, when
-//   it's needed, not promised here);
+// - pickup during the time the customer chose (2026-12-02; the extra hour is
+//   offered later, when it's needed, not promised here);
 // - a missed card pickup isn't refunded, nor the service fee on a cancel;
 // - what the farm gets, and when. The backend only releases it once the
 //   order is placed: after a card payment succeeds, at placement for cash
@@ -349,7 +351,7 @@ function GoodToKnow({
           },
         ]
       : []),
-    ...(pickup ? [{ icon: 'storefront' as const, text: "Pick up within 3 hours once the farm says it's ready." }] : []),
+    ...(pickup ? [{ icon: 'storefront' as const, text: 'Come to the farm during the pickup time you chose.' }] : []),
     ...(noRefund.length > 0
       ? [{ icon: 'undo' as const, text: `${noRefund.join(', and ').replace(/^./, (c) => c.toUpperCase())}.` }]
       : []),

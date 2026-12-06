@@ -15,7 +15,20 @@ export interface Profile {
 }
 
 export type DietaryPreference = 'organic' | 'local_only' | 'vegetarian' | 'vegan' | 'gluten_free' | 'dairy_free';
-export type ProduceInterest = 'vegetables' | 'fruits' | 'eggs' | 'dairy' | 'meat' | 'herbs' | 'flowers' | 'honey';
+// The category slugs (migration 0046, 2026-12-05).
+export type ProduceInterest =
+  | 'vegetables'
+  | 'fruits'
+  | 'herbs'
+  | 'eggs'
+  | 'dairy'
+  | 'meat'
+  | 'seafood'
+  | 'bakery'
+  | 'pantry'
+  | 'drinks'
+  | 'flowers'
+  | 'home';
 export type ReferralSource = 'friend' | 'social_media' | 'search' | 'market_event' | 'other';
 
 export interface CustomerProfile {

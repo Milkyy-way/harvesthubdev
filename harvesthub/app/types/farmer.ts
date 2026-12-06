@@ -6,7 +6,7 @@ import type { RunSummary } from './delivery';
 import type { OrderPaymentMethod, FulfillmentMethod, StoreOrderStatus } from './orders';
 import type { ProduceInterest } from './database';
 
-export type TaxCategory = 'raw' | 'prepared';
+export type TaxCategory = 'raw' | 'prepared' | 'nonfood';
 
 export interface FarmerProduct {
   id: string;
@@ -81,6 +81,14 @@ export interface FarmerOrder {
   pickup_starts_at?: string | null;
   pickup_ends_at?: string | null;
   pickup_extended?: boolean;
+  // The farm was late (2026-12-05): packed after the customer's time started;
+  // the customer moved the time; packed after it ended, they choose a new time
+  // by pickup_choose_by. late_fee: what the farm pays if the customer gets
+  // everything back because it was late (Stripe's fee; 0 for cash).
+  packed_late?: boolean;
+  pickup_moved?: boolean;
+  pickup_choose_by?: string | null;
+  late_fee?: number;
   completed_at?: string | null;
   not_picked_at?: string | null;
   // Can enter the customer's code now: while it waits, and for a day after
@@ -295,12 +303,23 @@ export interface StockItem {
   fill: number; // 0..1 of the last stock number
 }
 
+// The "Get your farm ready" checklist (2026-12-05): true once each is done.
+export interface FarmSetup {
+  profile: boolean; // a farm photo and a few words about the farm
+  pickup_hours: boolean;
+  product: boolean;
+  delivery: boolean; // optional
+  deal: boolean; // optional: a published group deal
+}
+
 export interface FarmerHome {
   attention: AttentionItem[];
   orders: HomeOrders;
   deliveries: RunSummary[];
   stock: StockItem[];
   deals: Deal[];
+  /** Missing from a server older than 2026-12-05. */
+  setup?: FarmSetup;
 }
 
 // --- Dashboard (GET /farmers/me/dashboard, 2026-11-28) -------------------------------

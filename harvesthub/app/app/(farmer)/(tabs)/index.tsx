@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, RefreshControl, ActivityIndicator, StyleSheet } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -13,11 +13,17 @@ import { AttentionList } from '../../../components/farmer/home/AttentionList';
 import { DeliveryStrip } from '../../../components/farmer/home/DeliveryStrip';
 import { StockRail } from '../../../components/farmer/home/StockRail';
 import { DealsList } from '../../../components/farmer/home/DealsList';
+import { FarmSetupCard, setupDone } from '../../../components/farmer/home/FarmSetupCard';
+import { useTour } from '../../../components/tour/Tour';
+import { farmerTour } from '../../../components/tour/tours';
+import { useTourTarget } from '../../../lib/tourTargets';
+import { hasSeen, markSeen } from '../../../lib/firstRun';
 import { requestFarmerOrdersView } from '../../../lib/ordersTabRequest';
 import type { AttentionItem, FarmerHome as FarmerHomeFeed, FarmerOrderView } from '../../../types/farmer';
 
 export default function FarmerHome() {
-  const { profile, farmerProfile, farmerVerification, refreshProfile } = useAuth();
+  const { profile, farmerProfile, farmerVerification, refreshProfile, session } = useAuth();
+  const userId = session?.user.id ?? null;
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
   // Home is a live feed of the farm (2026-11-28): what needs doing, deliveries,
@@ -29,6 +35,55 @@ export default function FarmerHome() {
   const farmName = farmerProfile?.farm_name ?? 'your farm';
   const status = profile?.status;
   const approved = status === 'active';
+
+  // First-start help for a newly approved farm (2026-12-05): the "Get your
+  // farm ready" checklist (until it's done or hidden) and a tour of the tabs.
+  const [setupHidden, setSetupHidden] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    hasSeen('farm_setup_hidden', userId).then((hidden) => active && setSetupHidden(hidden));
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+  const hideSetup = () => {
+    setSetupHidden(true);
+    markSeen('farm_setup_hidden', userId);
+  };
+  const setup = home?.setup;
+  const showSetup = Boolean(approved && setup && setupHidden === false && !setupDone(setup).all);
+  const setupRef = useTourTarget('farmer:setup');
+
+  const tourGuide = useTour();
+  const [tour, setTour] = useState<'unknown' | 'show' | 'done'>('unknown');
+  const homeLoaded = home !== null;
+  useEffect(() => {
+    if (tour !== 'unknown' || !approved || !homeLoaded || setupHidden === null) return;
+    let active = true;
+    hasSeen('farmer_tour', userId).then((seen) => active && setTour(seen ? 'done' : 'show'));
+    return () => {
+      active = false;
+    };
+  }, [tour, approved, homeLoaded, setupHidden, userId]);
+  // Account > "Show me around again" opens Home with ?tour=<time>.
+  const { tour: tourAgain } = useLocalSearchParams<{ tour?: string }>();
+  useEffect(() => {
+    if (tourAgain && approved) setTour('show');
+  }, [tourAgain, approved]);
+  useEffect(() => {
+    if (tour !== 'show') return;
+    tourGuide.start({
+      steps: farmerTour(showSetup),
+      finishLabel: "Let's go",
+      returnTo: '/(farmer)/(tabs)',
+      onDone: () => {
+        setTour('done');
+        markSeen('farmer_tour', userId);
+      },
+    });
+    // Start once each time it's asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tour]);
 
   const loadHome = useCallback(async () => {
     try {
@@ -151,8 +206,18 @@ export default function FarmerHome() {
             {/* Most urgent first: the server sorts it (orders about to become
                 cancellable, sold-out products, today's delivery, deals closing).
                 A new farm's first item is "Add your first product". */}
+            {showSetup && setup ? <FarmSetupCard ref={setupRef} setup={setup} onHide={hideSetup} /> : null}
+
             <Section title="Needs you now" style={styles.firstSection}>
-              <AttentionList items={home.attention} onOpen={openAttention} />
+              {/* The checklist already asks for these two. */}
+              <AttentionList
+                items={
+                  showSetup
+                    ? home.attention.filter((a) => a.action.screen !== 'new_product' && a.action.screen !== 'pickup_hours')
+                    : home.attention
+                }
+                onOpen={openAttention}
+              />
             </Section>
 
             <Section title="Deliveries" actionLabel="See all" onAction={() => router.push('/(farmer)/deliveries')}>
@@ -180,7 +245,7 @@ export default function FarmerHome() {
                   <MaterialIcons name="groups" size={22} color={colors.primary} />
                   <View style={styles.flex1}>
                     <Text style={styles.startDealTitle}>Start a group deal</Text>
-                    <Text style={styles.startDealBody}>Sell more at once: a discount that unlocks when enough households join.</Text>
+                    <Text style={styles.startDealBody}>Sell more at once: a lower price that goes ahead when enough customers join.</Text>
                   </View>
                   <MaterialIcons name="chevron-right" size={22} color={colors.primary} />
                 </Pressable>

@@ -7,6 +7,7 @@ the farm, most urgent first.
 - deliveries: the coming delivery runs (a horizontal strip in the app).
 - stock: every product, sold out and running low first (app/farmer_home/stock.py).
 - deals: the farm's group deals worth knowing about now.
+- setup: what's done of the "Get your farm ready" checklist (2026-12-05).
 
 Money moved to the Dashboard tab (app/farmer_home/dashboard.py).
 """
@@ -16,7 +17,10 @@ from sqlalchemy.orm import Session
 
 from app.core.localtime import LOCAL_TZ
 from app.deals import service as deals_service
+from app.deals.models import GroupDeal
 from app.delivery import service as delivery_service
+from app.delivery.models import FarmDeliverySettings
+from app.farmers.models import FarmerProfile
 from app.farmer_home import stock
 from app.orders.models import StoreOrder
 from app.pickup import hours as pickup_hours
@@ -281,17 +285,38 @@ def _attention(
     return out
 
 
+def _setup(db: Session, farmer_id, has_products: bool, has_hours: bool) -> dict:
+    """The new farm's checklist ticks itself off from what's really there."""
+    farm = db.get(FarmerProfile, farmer_id)
+    delivery = db.get(FarmDeliverySettings, farmer_id)
+    published = (
+        db.query(GroupDeal.id)
+        .filter(GroupDeal.farmer_id == farmer_id, GroupDeal.status != "draft")
+        .first()
+        is not None
+    )
+    return {
+        "profile": bool(farm and farm.photo_url and (farm.bio or "").strip()),
+        "pickup_hours": has_hours,
+        "product": has_products,
+        "delivery": bool(delivery and (delivery.offers_delivery or delivery.offers_pod_delivery)),
+        "deal": published,
+    }
+
+
 def build_home(db: Session, farmer_id) -> dict:
     now = datetime.now(timezone.utc)
     orders = _orders(db, farmer_id, now)
     runs = delivery_service.list_runs(db, farmer_id)["upcoming"]
     items = _stock(db, farmer_id)
     deals = _deals(db, farmer_id, now)
-    attention = _attention(orders, runs, items, deals, now, pickup_hours.has_hours(db, farmer_id))
+    has_hours = pickup_hours.has_hours(db, farmer_id)
+    attention = _attention(orders, runs, items, deals, now, has_hours)
     return {
         "attention": attention,
         "orders": {k: v for k, v in orders.items() if not k.startswith("_")},
         "deliveries": runs,
         "stock": items,
         "deals": deals,
+        "setup": _setup(db, farmer_id, bool(items), has_hours),
     }

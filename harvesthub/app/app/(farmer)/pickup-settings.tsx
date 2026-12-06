@@ -125,8 +125,9 @@ export default function PickupSettingsScreen() {
         <View style={styles.note}>
           <MaterialIcons name="info-outline" size={17} color={colors.primaryDark} />
           <Text style={styles.noteText}>
-            Customers choose a block of up to 3 hours, up to a week ahead. Mark each order ready once it&apos;s packed; if it
-            isn&apos;t ready by the end of their time, they can cancel it with everything back.
+            Customers choose a block of up to 3 hours, up to a week ahead. Have each order packed and marked ready before the
+            customer&apos;s pickup time starts. If it isn&apos;t, they can cancel for a full refund, and the payment processing
+            fee (2.9% + 30¢) comes off your payout.
           </Text>
         </View>
 

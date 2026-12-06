@@ -71,6 +71,11 @@ def _build(db: Session, rows: list) -> list[dict]:
         if so.status in orders_service._REFUNDABLE_STORE_ORDER_STATUSES and payment.payment_method != "cash_on_pickup":
             cancel_fee = orders_service.farm_cancel_amounts(db, so)[1]
         is_cash = payment.payment_method == "cash_on_pickup"
+        # What the farm pays if the customer gets everything back because it
+        # was late (2026-12-05): Stripe's fee, for the Ready sheet to say.
+        late_fee = 0.0
+        if so.fulfillment_method == "pickup" and so.status in ("paid", "ready_for_pickup") and not is_cash:
+            late_fee = orders_service.farm_late_amounts(db, so)[1]
         goods = round(float(so.subtotal) - float(so.promo_discount), 2)
         # The delivery fee is the farm's in full; commission is on the goods.
         # A cash order nobody picked up brought in nothing.
@@ -137,6 +142,10 @@ def _build(db: Session, rows: list) -> list[dict]:
                 "pickup_starts_at": orders_service._iso(so.pickup_starts_at),
                 "pickup_ends_at": orders_service._iso(so.pickup_ends_at),
                 "pickup_extended": so.pickup_extended_at is not None,
+                "packed_late": bool(so.packed_late),
+                "pickup_moved": so.pickup_moved_at is not None,
+                "pickup_choose_by": orders_service._iso(so.pickup_choose_by) if so.status == "ready_for_pickup" else None,
+                "late_fee": late_fee,
                 "completed_at": orders_service._iso(so.completed_at),
                 "not_picked_at": orders_service._iso(so.not_picked_at),
                 "can_hand_over": can_hand_over,

@@ -174,6 +174,7 @@ export default function FarmerEarningsScreen() {
             <Bullet text={`HarvestHub keeps a ${commissionPct}% commission on your sales, after any promo discounts you offer.`} />
             <Bullet text="Cash orders: you keep the cash at pickup, so HarvestHub's share (commission and tax) comes off your payout. If that makes a week negative, it's carried to your next payout." />
             <Bullet text="If you cancel an order a customer already paid for, they're refunded in full and the service fee comes off your payout. On a Harvest Pass order, which has no service fee, it's the 5% the fee would have been." />
+            <Bullet text="If you pack a pickup order late and the customer gets a full refund, only the payment processing fee (2.9% + 30¢) comes off your payout, not the service fee." />
             <Bullet text="If a card order isn't picked up in time, you're still paid for it, and its items go back on your products." />
             <Bullet text="If a customer reports a problem and we refund them, your share of the refunded items comes off your payout. HarvestHub gives back its commission on them." />
             <Bullet text="Transactions lists every sale, refund, charge and payout. Tap one for its statement, or open a week's statement to print, save as a PDF, or download as a spreadsheet for your records." />

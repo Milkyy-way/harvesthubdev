@@ -14,6 +14,7 @@ from app.products.models import Product
 from app.categories.models import Category
 from app.cart.models import CartItem
 from app.farmers.models import FarmerProfile
+from app.core.models import Profile
 from app.checkout.service import build_checkout_preview
 from app.checkout.schemas import CheckoutGroupRequest
 from app.orders.schemas import CreateOrderRequest
@@ -31,6 +32,7 @@ from app.membership import service as membership_service
 from app.pods.models import Pod
 from app.core.localtime import LOCAL_TZ, to_local
 from app.pickup import rules as pickup_rules
+from app.core.pricing import STRIPE_FIXED, STRIPE_PERCENT
 from app.problems.models import ProblemReport
 
 logger = logging.getLogger(__name__)
@@ -81,11 +83,20 @@ _PACKED = (
 )
 _DELIVERY_CLOSED = "Orders for this delivery have closed and the farm is getting it ready, so it can't be cancelled now."
 _NOT_PICKED = "The pickup time for this order has ended, so it can't be cancelled."
-# A customer cancelling a pickup the farm hadn't packed by the end of their
-# pickup time (or, without one, within pickup_rules.NOT_READY_LIMIT): it counts
-# as the farm's cancellation. The older wording is still on past cancellations.
+# A customer cancelling a pickup the farm hadn't packed by the start of their
+# pickup time (2026-12-05; until then the end of it, and without one within
+# pickup_rules.NOT_READY_LIMIT), or that it packed after the time ended: it
+# counts as the farm's cancellation. The older wording is still on past
+# cancellations. The two after it are the app's own (cancel_for_late_farm).
 FARM_NOT_READY_REASON = "The farm didn't have it ready in time"
-FARM_NOT_READY_REASONS = (FARM_NOT_READY_REASON, "The farm didn't have it ready within 24 hours")
+FARM_LATE_NOT_PICKED_REASON = "Packed late and not picked up"
+FARM_LATE_NO_TIME_REASON = "No new pickup time was chosen"
+FARM_NOT_READY_REASONS = (
+    FARM_NOT_READY_REASON,
+    "The farm didn't have it ready within 24 hours",
+    FARM_LATE_NOT_PICKED_REASON,
+    FARM_LATE_NO_TIME_REASON,
+)
 # A Neighborhood Pod order saves a card, and is charged at the farm's cutoff
 # (app/pods/charging.py).
 POD_ORDER_PURPOSE = "pod_order"
@@ -939,9 +950,10 @@ def _iso(value) -> str | None:
 
 
 def farm_late_from(store_order: StoreOrder) -> datetime | None:
-    """When a pickup the farm hasn't packed counts as late: the end of the
-    customer's chosen pickup time (2026-12-02), or, for an order without one,
-    a day after the farm got it. None once packed, or for a group deal."""
+    """When a pickup the farm hasn't packed counts as late: the start of the
+    customer's chosen pickup time (2026-12-05; it was the end), or, for an
+    order without one, a day after the farm got it. None once packed, or for
+    a group deal."""
     if (
         store_order.fulfillment_method != "pickup"
         or store_order.status not in ("paid", "pending_payment")
@@ -949,8 +961,8 @@ def farm_late_from(store_order: StoreOrder) -> datetime | None:
         or store_order.group_deal_id
     ):
         return None
-    if store_order.pickup_ends_at is not None:
-        return _as_aware(store_order.pickup_ends_at)
+    if store_order.pickup_starts_at is not None:
+        return _as_aware(store_order.pickup_starts_at)
     return _as_aware(store_order.released_to_farmer_at) + pickup_rules.NOT_READY_LIMIT
 
 
@@ -972,9 +984,9 @@ def _delivery_closed(db: Session, store_order: StoreOrder, now: datetime) -> boo
 
 
 def farm_cancel_amounts(db: Session, store_order: StoreOrder, siblings: list | None = None) -> tuple[float, float]:
-    """(back to the customer, charged to the farm) when a paid farm's part is
-    cancelled through no fault of the customer: the farm cancelled it, or
-    didn't pack it within a day. The customer gets the whole part back and
+    """(back to the customer, charged to the farm) when the farm cancels a
+    paid part (a pickup the farm was late with: farm_late_amounts, which
+    gives back the same). The customer gets the whole part back and
     the farm pays its service fee — on a Harvest Pass order, the 5% the fee
     would have been (2026-11-20). The 30¢ belongs to the payment: it stays
     while other farms' parts of it go ahead, and when this is the last part
@@ -996,6 +1008,27 @@ def farm_cancel_amounts(db: Session, store_order: StoreOrder, siblings: list | N
     return round(total + kept, 2), round(charge + kept, 2)
 
 
+def farm_late_amounts(db: Session, store_order: StoreOrder, siblings: list | None = None) -> tuple[float, float]:
+    """(back to the customer, charged to the farm) when a paid pickup is
+    cancelled with everything back because the farm was late (decided with
+    the user 2026-12-05): the customer gets what farm_cancel_amounts gives
+    back, and the farm pays only Stripe's fee — 2.9% of this part, plus the
+    30¢ when nothing else of the payment goes ahead (Stripe keeps both). Not
+    the service fee, and the same on a Harvest Pass order. Work it out
+    BEFORE the store order's status changes."""
+    siblings = siblings if siblings is not None else _store_orders_of(db, store_order.order_id)
+    refund, _ = farm_cancel_amounts(db, store_order, siblings)
+    others_go_ahead = any(s.id != store_order.id and s.status != "cancelled" for s in siblings)
+    charge = float(store_order.total) * STRIPE_PERCENT + (0.0 if others_go_ahead else STRIPE_FIXED)
+    return refund, round(charge, 2)
+
+
+def _waiting_for_new_time(store_order: StoreOrder) -> bool:
+    """Packed after the customer's pickup time ended: they choose a new time
+    (or cancel) by pickup_choose_by."""
+    return store_order.status == "ready_for_pickup" and store_order.pickup_choose_by is not None
+
+
 def cancel_terms(db: Session, store_order: StoreOrder, payment: Payment | None, siblings: list, now: datetime) -> dict:
     """Whether the customer can cancel this farm's part now, and what they'd
     get back (decided 2026-11-20):
@@ -1003,8 +1036,10 @@ def cancel_terms(db: Session, store_order: StoreOrder, payment: Payment | None, 
         pod order after the cutoff, a group deal order, or while a payment is
         still going through;
       * a paid part: everything back except the service fee;
-      * a pickup the farm hasn't packed within a day: everything back, and it
-        counts as the farm's cancellation (farm_late)."""
+      * a pickup the farm hasn't packed by the start of the customer's
+        pickup time (farm_late_from), or packed after it ended and waiting
+        for a new time: everything back, and it counts as the farm's
+        cancellation (farm_late; the farm pays farm_late_amounts)."""
 
     def no(reason: str | None) -> dict:
         return {"can": False, "reason": reason, "refund": 0.0, "keeps_fee": False, "farm_late": False}
@@ -1015,6 +1050,9 @@ def cancel_terms(db: Session, store_order: StoreOrder, payment: Payment | None, 
         return no(_ALREADY_RECEIVED)
     if store_order.status == "not_picked":
         return no(_NOT_PICKED)
+    if _waiting_for_new_time(store_order):
+        refund = 0.0 if _is_cash(payment) else farm_late_amounts(db, store_order, siblings)[0]
+        return {"can": True, "reason": None, "refund": refund, "keeps_fee": False, "farm_late": True}
     if store_order.status == "ready_for_pickup":
         return no(_PACKED)
     if store_order.status == "out_for_delivery":
@@ -1032,7 +1070,7 @@ def cancel_terms(db: Session, store_order: StoreOrder, payment: Payment | None, 
         # Nothing paid yet: an unpaid card checkout, a cash order, a pod order before its charge.
         return {"can": True, "reason": None, "refund": 0.0, "keeps_fee": False, "farm_late": late}
     if late:
-        refund, _ = farm_cancel_amounts(db, store_order, siblings)
+        refund, _ = farm_late_amounts(db, store_order, siblings)
         return {"can": True, "reason": None, "refund": refund, "keeps_fee": False, "farm_late": True}
     fee = float(store_order.service_fee)
     return {"can": True, "reason": None, "refund": round(float(store_order.total) - fee, 2), "keeps_fee": fee > 0, "farm_late": False}
@@ -1044,7 +1082,11 @@ def _customer_actions(db: Session, so: StoreOrder, payment: Payment | None, sibl
     pickup = None
     if so.fulfillment_method == "pickup":
         late_until = _as_aware(so.not_picked_at) + pickup_rules.LATE_CONFIRM if so.not_picked_at else None
-        show_code = so.status == "ready_for_pickup" or (so.status == "not_picked" and late_until is not None and now < late_until)
+        waiting = _waiting_for_new_time(so)
+        # Packed after their time ended: the code comes with the new time.
+        show_code = (so.status == "ready_for_pickup" and not waiting) or (
+            so.status == "not_picked" and late_until is not None and now < late_until
+        )
         pickup = {
             "ready_at": _iso(so.ready_at),
             "starts_at": _iso(so.pickup_starts_at),
@@ -1059,6 +1101,14 @@ def _customer_actions(db: Session, so: StoreOrder, payment: Payment | None, sibl
             "not_picked_at": _iso(so.not_picked_at),
             # Not packed by then: the customer can cancel with everything back.
             "free_cancel_from": _iso(farm_late_from(so)),
+            # The farm packed it late (2026-12-05): a new time, once.
+            "packed_late": bool(so.packed_late),
+            "moved": so.pickup_moved_at is not None,
+            "can_move": so.status == "ready_for_pickup"
+            and bool(so.packed_late)
+            and so.pickup_moved_at is None
+            and (waiting or (so.pickup_ends_at is not None and now < _as_aware(so.pickup_ends_at))),
+            "choose_by": _iso(so.pickup_choose_by) if waiting else None,
         }
     finished_at = so.completed_at if so.status == "completed" else so.not_picked_at if so.status == "not_picked" else None
     report_until = _as_aware(finished_at) + pickup_rules.REPORT_WINDOW if finished_at else None
@@ -1233,7 +1283,7 @@ def cancel_store_order(
     if terms["farm_late"]:
         reason = FARM_NOT_READY_REASON
         if store_order.status in _REFUNDABLE_STORE_ORDER_STATUSES and not _is_cash(payment):
-            farm_fee = farm_cancel_amounts(db, store_order)[1]
+            farm_fee = farm_late_amounts(db, store_order)[1]
     refunded = _cancel_one_store_order(
         db, order, store_order, cancelled_by, cancelled_by_role, reason, refund_amount=terms["refund"]
     )
@@ -1248,16 +1298,66 @@ def cancel_store_order(
     return build_order_out(db, order.id)
 
 
-def _notify_farm_not_ready(db: Session, store_order: StoreOrder, fee: float) -> None:
+def _customer_first(db: Session, customer_id) -> str | None:
+    profile = db.get(Profile, customer_id) if customer_id else None
+    name = ((profile.full_name if profile else None) or "").strip()
+    return name.split(" ")[0] if name else None
+
+
+def _notify_farm_not_ready(db: Session, store_order: StoreOrder, fee: float, why: str = "cancelled") -> None:
+    """The farm was late and the customer got everything back. why:
+    'cancelled' (the customer cancelled), 'not_picked' (packed late, and they
+    neither came nor took the time on), 'no_time' (packed after their time
+    ended, and they chose no new one)."""
     if store_order.released_to_farmer_at is None:
         return
+    customer_id = db.query(Order.customer_id).filter(Order.id == store_order.order_id).scalar()
     notify(
         db,
         store_order.farmer_id,
         "order_cancelled_not_ready",
-        {"item_count": _item_count(db, store_order.id), "total": float(store_order.subtotal), "fee": fee},
+        {
+            "item_count": _item_count(db, store_order.id),
+            "total": float(store_order.subtotal),
+            "fee": fee,
+            "why": why,
+            "customer_first": _customer_first(db, customer_id),
+            "cash": _is_cash(_payment_of(db, store_order.order_id)),
+        },
         dedupe_key=f"order_cancelled:{store_order.id}",
     )
+
+
+def cancel_for_late_farm(db: Session, store_order: StoreOrder, why: str) -> bool:
+    """The app cancels a pickup the farm was late with (app/pickup/service.py's
+    job): packed late and not picked up ('not_picked'), or packed after the
+    customer's time ended with no new time chosen within a day ('no_time').
+    The customer gets everything back, the stock goes back, and the farm pays
+    Stripe's fee (farm_late_amounts). Commits. Returns False if it couldn't
+    (a refund that failed is logged; the job tries again next run)."""
+    order = db.get(Order, store_order.order_id)
+    payment = _payment_of(db, order.id)
+    cash = _is_cash(payment)
+    refund_amount, farm_fee = (None, 0.0) if cash else farm_late_amounts(db, store_order)
+    reason = FARM_LATE_NOT_PICKED_REASON if why == "not_picked" else FARM_LATE_NO_TIME_REASON
+    try:
+        refunded = _cancel_one_store_order(db, order, store_order, order.customer_id, "admin", reason, refund_amount=refund_amount)
+        if refunded and farm_fee > 0:
+            payouts_service.create_cancellation_fee_entry(db, store_order, farm_fee)
+        db.commit()
+    except HTTPException as e:
+        logger.error("Could not cancel late pickup %s: %s", store_order.id, e.detail)
+        db.rollback()
+        return False
+    notify(
+        db,
+        order.customer_id,
+        "late_order_refunded",
+        {"farm_name": store_order.farm_name, "order_id": str(order.id), "refund": refunded, "cash": cash, "why": why},
+        dedupe_key=f"late_order_refunded:{store_order.id}",
+    )
+    _notify_farm_not_ready(db, store_order, farm_fee if refunded else 0.0, why)
+    return True
 
 
 def _cancel_one_store_order(
@@ -1352,7 +1452,7 @@ def cancel_whole_order(db: Session, customer_id: str, order_id: str, cancelled_b
     for so in refundable:
         terms = cancel_terms(db, so, payment, _store_orders_of(db, order.id), now)
         so_reason = FARM_NOT_READY_REASON if terms["farm_late"] else reason
-        fee = farm_cancel_amounts(db, so)[1] if terms["farm_late"] and not _is_cash(payment) else 0.0
+        fee = farm_late_amounts(db, so)[1] if terms["farm_late"] and not _is_cash(payment) else 0.0
         refunded = _refund_store_order(db, payment, so, so_reason, terms["refund"])
         payouts_service.handle_refund_ledger_adjustment(db, so)
         _restore_stock_and_promo(db, so)

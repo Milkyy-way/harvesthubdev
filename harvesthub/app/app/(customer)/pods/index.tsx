@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../../constants/theme';
+import { LearnLink } from '../../../components/learn/LearnLink';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { Section } from '../../../components/Section';
@@ -102,6 +103,7 @@ export default function PodsScreen() {
           A pod is 3 to 8 nearby Harvest Pass members with one drop point and one delivery day. Everyone orders and pays on
           their own, and each farm&apos;s delivery fee is split evenly among those who order.
         </Text>
+        <LearnLink label="How pods work" href="/(customer)/learn/pods" style={styles.learn} />
 
         {/* Came from Home's "Join with a code": the code box first, ready to type. */}
         {joining ? inviteSection : null}
@@ -191,6 +193,7 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   title: { fontFamily: fonts.headlineBold, fontSize: 24, lineHeight: 30, color: colors.text },
   subtitle: { fontSize: 14, lineHeight: 20, color: colors.textMuted, marginTop: spacing.xs },
+  learn: { marginTop: spacing.xs },
   error: { fontSize: 13.5, color: colors.danger, marginTop: spacing.md },
   loading: { marginTop: spacing.lg },
   row: {

@@ -32,7 +32,7 @@ from app.core.localtime import LOCAL_TZ
 from app.core.models import Profile
 from app.farmers.models import FarmerProfile
 from app.orders.models import Order, OrderCancellation, StoreOrder, StoreOrderItem
-from app.orders.service import FARM_NOT_READY_REASONS
+from app.orders.service import FARM_LATE_NO_TIME_REASON, FARM_LATE_NOT_PICKED_REASON, FARM_NOT_READY_REASONS
 from app.payments.models import Payment
 from app.payouts.models import LedgerEntry, Payout
 from app.problems.models import ProblemReport
@@ -170,10 +170,20 @@ def _refund_detail(ctx: dict) -> str:
     return "Refunded after it was paid out"
 
 
+# The farm was late and the customer got everything back (2026-12-05): the
+# charge is the payment processing fee. Older ones were the service fee.
+_LATE_DETAILS = {
+    FARM_LATE_NOT_PICKED_REASON: "Packed late and not picked up, so the customer was refunded",
+    FARM_LATE_NO_TIME_REASON: "Packed after the pickup time, and the customer chose no new time",
+}
+
+
 def _charge_detail(ctx: dict) -> str:
     cancel = ctx["cancel"] if ctx else None
+    if cancel is not None and cancel.reason in _LATE_DETAILS:
+        return _LATE_DETAILS[cancel.reason]
     if cancel is not None and cancel.reason in FARM_NOT_READY_REASONS:
-        return "Not packed within 24 hours, so the customer cancelled"
+        return "Not packed by the pickup time, so the customer cancelled"
     return "You cancelled a paid order"
 
 

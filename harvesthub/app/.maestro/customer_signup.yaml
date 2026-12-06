@@ -52,18 +52,32 @@ appId: com.harvesthubmarket.app
     element: "Sign up"
     direction: DOWN
 - tapOn: "Sign up"
-# 2026-12-02: a new customer's first Home starts with a 4-step tour, then the
-# Harvest Pass offer.
+# A new customer's first Home starts with a tour (2026-12-02), then the
+# Harvest Pass offer. Since 2026-12-05 it has 5 steps and goes on to the
+# Savings tab: group deals and pods (each with a moving example), Harvest Pass.
 - extendedWaitUntil:
     visible: "Skip tour"
     timeout: 60000
-- assertVisible: "1 of 4"
+- assertVisible: "1 of 5"
+- assertVisible: "Find organic food near you"
 - takeScreenshot: customer_signup_tour
 - tapOn: "Next"
-- assertVisible: "2 of 4"
+- assertVisible: "2 of 5"
 - tapOn: "Next"
-- assertVisible: "Your orders"
+- extendedWaitUntil:
+    visible: "3 of 5"
+    timeout: 10000
+- assertVisible: "Group deals"
+- takeScreenshot: customer_signup_tour_deals
 - tapOn: "Next"
+- extendedWaitUntil:
+    visible: "4 of 5"
+    timeout: 10000
+- takeScreenshot: customer_signup_tour_pods
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible: "5 of 5"
+    timeout: 10000
 - tapOn: "Start shopping"
 - extendedWaitUntil:
     visible: "Not now"

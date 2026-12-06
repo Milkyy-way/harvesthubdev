@@ -174,7 +174,7 @@ def remind_at_open(db: Session, now: datetime) -> int:
                     "deal_open_reminder",
                     {
                         **_context(db, deal, False, now),
-                        "shares_left": max(deal.capacity - shares, 0),
+                        "spots_left": max(deal.capacity - households, 0),
                         "households": households,
                     },
                     f"deal_open_reminder:{deal.id}:{row.customer_id}",

@@ -30,12 +30,16 @@ export const DIETARY_PREFERENCE_OPTIONS: { value: DietaryPreference; label: stri
 export const PRODUCE_INTEREST_OPTIONS: { value: ProduceInterest; label: string }[] = [
   { value: 'vegetables', label: 'Vegetables' },
   { value: 'fruits', label: 'Fruits' },
-  { value: 'eggs', label: 'Eggs' },
-  { value: 'dairy', label: 'Dairy' },
-  { value: 'meat', label: 'Meat' },
   { value: 'herbs', label: 'Herbs' },
-  { value: 'flowers', label: 'Flowers' },
-  { value: 'honey', label: 'Honey' },
+  { value: 'eggs', label: 'Eggs' },
+  { value: 'dairy', label: 'Dairy & cheese' },
+  { value: 'meat', label: 'Meat & poultry' },
+  { value: 'seafood', label: 'Seafood' },
+  { value: 'bakery', label: 'Bakery' },
+  { value: 'pantry', label: 'Pantry' },
+  { value: 'drinks', label: 'Drinks' },
+  { value: 'flowers', label: 'Flowers & plants' },
+  { value: 'home', label: 'Home & body' },
 ] as const;
 
 export const REFERRAL_SOURCE_OPTIONS: { value: ReferralSource; label: string }[] = [

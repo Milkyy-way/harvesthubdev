@@ -1,5 +1,5 @@
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
@@ -46,8 +46,20 @@ export default function HelpScreen() {
         <SettingsRow
           icon="tour"
           label="Show me around again"
-          caption="The quick tour of the Home screen"
+          caption="The quick tour: finding food, group deals, pods and Harvest Pass"
           onPress={() => router.navigate({ pathname: '/(customer)/(tabs)', params: { tour: String(Date.now()) } })}
+        />
+        <SettingsRow
+          icon="groups"
+          label="How group deals work"
+          caption="Buy together with other customers and pay less"
+          onPress={() => router.push('/(customer)/learn/deals' as Href)}
+        />
+        <SettingsRow
+          icon="home-work"
+          label="How neighborhood pods work"
+          caption="Share one delivery with your neighbors"
+          onPress={() => router.push('/(customer)/learn/pods' as Href)}
         />
 
         <Text style={styles.sectionTitle}>A problem with an order?</Text>

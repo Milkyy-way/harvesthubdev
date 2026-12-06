@@ -6,7 +6,8 @@ import { Stack } from 'expo-router';
 // order statements), deliveries (and a run, and
 // delivery settings), promo-codes, farm-profile, documents and ratings open from
 // Home/Account, as do notifications, legal and delete-account. Which one a farmer may be on is decided
-// by lib/routeGuard.ts, not here.
+// by lib/routeGuard.ts, not here. learn/[topic] is How group deals and pods
+// work (2026-12-05).
 export default function FarmerLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -30,6 +31,7 @@ export default function FarmerLayout() {
       <Stack.Screen name="notifications" />
       <Stack.Screen name="legal" />
       <Stack.Screen name="delete-account" />
+      <Stack.Screen name="learn/[topic]" />
     </Stack>
   );
 }

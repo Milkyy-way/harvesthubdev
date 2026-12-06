@@ -26,6 +26,13 @@ SERVICE_FEE_RATE = 0.05  # 5% of each farm's items, before promo codes
 SMALL_ORDER_FEE = 0.30
 SMALL_ORDER_FEE_BELOW = 25.00
 
+# Stripe's own fee on a card payment (US cards): 2.9% + 30¢ per payment. It
+# isn't given back when a payment is refunded. A farm that's late with a
+# pickup pays only this on what the customer gets back, not the service fee
+# (decided with the user 2026-12-05; app/orders/service.py farm_late_amounts).
+STRIPE_PERCENT = 0.029
+STRIPE_FIXED = 0.30
+
 # Harvest Pass (customer membership — see app/membership/). Only the base
 # monthly price needs changing to reprice everything: each plan's price is
 # derived from it, and a matching Stripe Price is found or created on demand

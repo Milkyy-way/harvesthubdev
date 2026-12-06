@@ -4,25 +4,24 @@ import { colors, spacing, radius } from '../../constants/theme';
 
 export const ALMOST_THERE = 0.8;
 
-// Households toward the goal, then shares claimed toward the cap. It can move
-// backward when someone withdraws: the spec wants that shown honestly.
+// Customers toward the minimum, then toward the maximum (2026-12-05: the
+// maximum counts customers). Before the minimum it can move backward when
+// someone leaves: the spec wants that shown honestly.
 export function DealProgressBar({
   households,
   goal,
-  sharesClaimed,
   capacity,
   ended,
   podHouseholds,
 }: {
   households: number;
   goal: number;
-  sharesClaimed: number;
   capacity: number;
   ended?: 'missed' | 'muted';
   podHouseholds?: number; // their pod's part of the count, highlighted
 }) {
   const metGoal = households >= goal;
-  const fraction = Math.min(metGoal ? sharesClaimed / Math.max(capacity, 1) : households / Math.max(goal, 1), 1);
+  const fraction = Math.min(metGoal ? households / Math.max(capacity, 1) : households / Math.max(goal, 1), 1);
   const almost = !metGoal && !ended && households / Math.max(goal, 1) >= ALMOST_THERE;
   const pulse = useRef(new Animated.Value(1)).current;
 
@@ -48,7 +47,7 @@ export function DealProgressBar({
   }, [almost, pulse]);
 
   const fill = ended === 'muted' ? colors.textMuted : metGoal || almost ? colors.accent : colors.primary;
-  const label = metGoal ? `${sharesClaimed} / ${capacity} shares claimed` : `${households} / ${goal} households`;
+  const label = metGoal ? `${households} / ${capacity} spots filled` : `${households} / ${goal} customers`;
 
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ now: Math.round(fraction * 100), min: 0, max: 100 }}>
@@ -61,7 +60,7 @@ export function DealProgressBar({
       </View>
       <View style={styles.row}>
         <Text style={styles.label}>{label}</Text>
-        <Text style={styles.label}>{metGoal ? 'Goal reached' : 'Goal unlocks price'}</Text>
+        <Text style={styles.label}>{metGoal ? 'The deal is on' : `${goal} needed for the deal price`}</Text>
       </View>
     </View>
   );

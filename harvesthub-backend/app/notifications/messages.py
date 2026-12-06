@@ -9,7 +9,7 @@ import html
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
-from app.core.localtime import LOCAL_TZ  # dates are shown in US Eastern
+from app.core.localtime import LOCAL_TZ, window_label  # dates are shown in US Eastern
 from app.core.pricing import MEMBER_FREE_SERVICE_FEE_MIN_SUBTOTAL
 
 PUSH, EMAIL, SMS = "push", "email", "sms"
@@ -137,20 +137,35 @@ _CODE_HINT = "Show this code at the farm and they'll hand over your order. Only 
 
 def order_ready(ctx: dict) -> Message:
     """ctx: farm_name, order_id, pickup_address, cash_total (None for card),
-    code, starts_at, ends_at, later (the window starts later, not now)."""
+    code, starts_at, ends_at, later (the window starts later, not now), late
+    (packed after the customer's time started, 2026-12-05: just the facts,
+    the order screen has the buttons)."""
     farm = ctx["farm_name"]
     cash = ctx.get("cash_total")
     code = ctx.get("code")
     pay = f" Bring {_money(cash)} in cash." if cash else ""
     where = f" at {ctx['pickup_address']}" if ctx.get("pickup_address") else ""
+    late = bool(ctx.get("late"))
     if ctx.get("later"):
         when = f"from {_day_and_clock(ctx['starts_at'])} until {_clock(ctx['ends_at'])}"
         title = "Your order is packed"
         intro = f"{farm} has your order packed. Pick it up{where} {when}."
+    elif late:
+        when = f"by {_clock(ctx['ends_at'])}"
+        title = "Your order is ready, sorry for the wait"
+        intro = f"{farm} has your order packed and ready for pickup{where}. Please pick it up {when}."
     else:
         when = f"by {_clock(ctx['ends_at'])}"
         title = "Your order is ready for pickup"
         intro = f"Good news — {farm} has your order packed and ready for pickup{where}. Please pick it up {when}."
+    policy = (
+        []
+        if late
+        else [
+            "Need more time? You can add one extra hour from the order in the app. If it isn't picked up in time, "
+            "it goes back on sale" + ("." if cash else " and isn't refunded.")
+        ]
+    )
     return Message(
         title=title,
         body=f"Pick up at {farm} {when}. Your code: {code}.{pay}",
@@ -161,10 +176,24 @@ def order_ready(ctx: dict) -> Message:
             f"Your pickup code: {code}",
             _CODE_HINT,
             *([f"Please bring {_money(cash)} in cash."] if cash else []),
-            "Need more time? You can add one extra hour from the order in the app. If it isn't picked up in time, "
-            "it goes back on sale" + ("." if cash else " and isn't refunded."),
+            *policy,
         ],
         sms=_sms(f"Your order from {farm} is ready for pickup{where} {when}. Code: {code}.{pay}"),
+    )
+
+
+def order_ready_choose_time(ctx: dict) -> Message:
+    """ctx: farm_name, order_id, choose_by. Packed after the customer's pickup
+    time ended (2026-12-05): no window until they choose a new time."""
+    farm = ctx["farm_name"]
+    by = _day_and_clock(ctx["choose_by"])
+    return Message(
+        title="Your order is packed",
+        body=f"{farm} has packed your order. Please choose a pickup time by {by}.",
+        channels=(PUSH, EMAIL, SMS),
+        url=f"/(customer)/orders/{ctx['order_id']}",
+        email_paragraphs=[f"{farm} has packed your order.", f"Please choose a pickup time in the app by {by}."],
+        sms=_sms(f"{farm} has packed your order. Please choose a pickup time in the HarvestHub app by {by}."),
     )
 
 
@@ -261,21 +290,41 @@ def picked_up(ctx: dict) -> Message:
 
 
 def order_not_ready(ctx: dict) -> Message:
-    """ctx: farm_name, order_id, refund, had_time. The farm hasn't packed it by
-    the end of the customer's pickup time (had_time), or within a day."""
-    farm = ctx["farm_name"]
-    refund = ctx.get("refund") or 0
-    back = f" for a full refund of {_money(refund)}" if refund else ""
-    late = "by the end of your pickup time" if ctx.get("had_time") else "yet, a day on"
+    """ctx: farm_name, order_id. The farm hasn't packed it by the start of the
+    customer's pickup time (or, without one, within a day). Just the fact
+    (the user's choice, 2026-12-06): the order screen has the Cancel button."""
+    body = f"{ctx['farm_name']} hasn't packed your order yet."
     return Message(
         title="Your order isn't ready yet",
-        body=f"{farm} hasn't packed your order yet. You can keep waiting, or cancel it{back}.",
+        body=body,
         channels=(PUSH, EMAIL),
         url=f"/(customer)/orders/{ctx['order_id']}",
-        email_paragraphs=[
-            f"{farm} hasn't packed your order {late}.",
-            f"You can keep waiting, or cancel it from the order in the app{back}.",
-        ],
+        email_paragraphs=[body],
+    )
+
+
+def late_order_refunded(ctx: dict) -> Message:
+    """ctx: farm_name, order_id, refund, cash, why ('not_picked': packed late
+    and not picked up; 'no_time': packed after the pickup time ended and no
+    new time chosen). The app cancelled it with everything back."""
+    farm = ctx["farm_name"]
+    refund = ctx.get("refund") or 0
+    if ctx.get("why") == "no_time":
+        title = "Your order was cancelled and refunded" if refund else "Your order was cancelled"
+        body = f"You didn't choose a new pickup time, so we cancelled your {farm} order" + (
+            f" and refunded {_money(refund)}." if refund else "."
+        )
+    else:
+        title = "Your order was refunded" if refund else "Your order was cancelled"
+        body = f"{farm} packed your order late and it wasn't picked up, so we've " + (
+            f"refunded {_money(refund)}." if refund else "cancelled it."
+        )
+    return Message(
+        title=title,
+        body=body,
+        channels=(PUSH, EMAIL),
+        url=f"/(customer)/orders/{ctx['order_id']}",
+        email_paragraphs=[body] + (["Refunds usually show on your card in 5–10 business days."] if refund else []),
     )
 
 
@@ -665,7 +714,8 @@ def deal_joined(ctx: dict) -> Message:
             f"You've joined the group deal on {ctx['product_name']} from {ctx['farm_name']}.",
             f"Your card has been saved, and nothing has been charged. It closes on {when}: if {ctx['goal']} customers have "
             "joined by then, your card is charged once. If not, you pay nothing.",
-            "You can withdraw until 12 hours before it closes.",
+            f"Changed your mind? You can leave the deal any time until {ctx['goal']} customers have joined. "
+            "Once they have, the deal is on and your spot is locked in at the deal price.",
         ],
     )
 
@@ -706,12 +756,12 @@ def deals_nearby(ctx: dict) -> Message:
 
 
 def deal_open_reminder(ctx: dict) -> Message:
-    """"Remind me when it opens". ctx: as deal_published, plus shares_left."""
-    left = ctx.get("shares_left", 0)
+    """"Remind me when it opens". ctx: as deal_published, plus spots_left."""
+    left = ctx.get("spots_left", 0)
     pct = ctx.get("percent")
     return Message(
         title=f"{ctx['product_name']} is open to everyone now",
-        body=f"{ctx['farm_name']}: {pct}% off. {left} left. Join before it fills." if pct else f"{ctx['farm_name']}: {left} left. Join before it fills.",
+        body=f"{ctx['farm_name']}: {pct}% off, {left} spots left. Join before it fills." if pct else f"{ctx['farm_name']}: {left} spots left. Join before it fills.",
         channels=(PUSH,),
         url=_deal_url(ctx),
     )
@@ -721,12 +771,12 @@ def deal_waitlist_offer(ctx: dict) -> Message:
     """ctx: deal_id, product_name, farm_name, offer_expires_at."""
     until = _when(ctx["offer_expires_at"])
     return Message(
-        title="A share opened up for you",
+        title="A spot opened up for you",
         body=f"{ctx['product_name']}: it's held for you until {until}. Open the deal to claim it.",
         channels=(PUSH, EMAIL),
         url=_deal_url(ctx),
         email_paragraphs=[
-            f"A share of the {ctx['product_name']} group deal from {ctx['farm_name']} has opened up, and you're next on the waitlist.",
+            f"A spot in the {ctx['product_name']} group deal from {ctx['farm_name']} has opened up, and you're next on the waitlist.",
             f"It's held for you until {until}. After that it goes to the next person in line. Open the deal in the app to claim it.",
         ],
     )
@@ -736,7 +786,7 @@ def deal_progress(ctx: dict) -> Message:
     """ctx: as deal_joined, plus milestone ('50', '80' or 'goal')."""
     left = max(ctx["goal"] - ctx["households"], 0)
     if ctx["milestone"] == "goal":
-        title, body = "The deal has reached its goal", f"{ctx['product_name']}: you'll be charged when it closes, as long as it stays there."
+        title, body = "The deal is on!", f"{ctx['product_name']}: your spot and the deal price are locked in. We'll charge your card when it closes."
     elif ctx["milestone"] == "80":
         title, body = f"Just {left} more to reach the goal", f"{ctx['product_name']} is almost there. Share it with a neighbor."
     else:
@@ -775,12 +825,12 @@ def deal_extended(ctx: dict) -> Message:
     when = _when(ctx["deadline_at"])
     return Message(
         title="Your group deal has more time",
-        body=f"{ctx['product_name']} now closes {when}. You can withdraw until 12 hours before.",
+        body=f"{ctx['product_name']} now closes {when}. You can still leave until it reaches its goal.",
         channels=(PUSH, EMAIL),
         url=_deal_url(ctx),
         email_paragraphs=[
             f"{ctx['farm_name']} has given the {ctx['product_name']} deal more time. It now closes on {when}.",
-            "You're still in. If you'd rather not be, you can withdraw until 12 hours before it closes.",
+            "You're still in. If you'd rather not be, you can leave any time until it reaches its goal.",
         ],
     )
 
@@ -981,6 +1031,52 @@ def pickup_missed_farmer(ctx: dict) -> Message:
     )
 
 
+def _possessive(name: str) -> str:
+    return f"{name}'s"
+
+
+def farm_running_late(ctx: dict) -> Message:
+    """ctx: customer_first, starts_at, fee (what a cancel would cost the farm:
+    Stripe's fee; 0 for cash). Farm side: every rule spelled out."""
+    who = ctx.get("customer_first") or "the customer"
+    whose = _possessive(who)
+    whose = whose[0].upper() + whose[1:]
+    fee = ctx.get("fee") or 0
+    cost = f" If they cancel, the payment processing fee of {_money(fee)} comes off your next payout." if fee else ""
+    return Message(
+        title="You're running late",
+        body=f"{whose} pickup time started at {_clock(ctx['starts_at'])} and the order isn't packed. "
+        f"Until you mark it ready, {who} can cancel for a full refund.",
+        channels=(PUSH, EMAIL),
+        url="/(farmer)/(tabs)/orders",
+        email_paragraphs=[
+            f"{whose} pickup time started at {_clock(ctx['starts_at'])} and their order isn't packed yet.",
+            f"Until you mark it ready, {who} can cancel it for a full refund.{cost}",
+            f"Once you mark it ready, they can't cancel. They can come by the end of their pickup time (at least an hour "
+            "from when you mark it), add an extra hour, or choose a new time. If they do none of those and don't come, "
+            "they get a full refund" + (" and the fee comes off your payout." if fee else "."),
+        ],
+    )
+
+
+def pickup_moved(ctx: dict) -> Message:
+    """ctx: customer_first, starts_at, ends_at, cash. A late-packed order's new
+    pickup time, which the customer chose."""
+    who = ctx.get("customer_first") or "The customer"
+    when = window_label(_as_dt(ctx["starts_at"]), _as_dt(ctx["ends_at"])).replace(" · ", ", ")
+    after = (
+        "If they don't come, it counts as a missed pickup."
+        if ctx.get("cash")
+        else "If they don't come, it isn't refunded and you're still paid for it."
+    )
+    return Message(
+        title="Pickup moved",
+        body=f"{who} moved their pickup to {when}. {after}",
+        channels=(PUSH,),
+        url="/(farmer)/(tabs)/orders",
+    )
+
+
 def pickup_extended(ctx: dict) -> Message:
     """ctx: customer_first, ends_at."""
     who = ctx.get("customer_first") or "A customer"
@@ -993,18 +1089,35 @@ def pickup_extended(ctx: dict) -> Message:
 
 
 def order_cancelled_not_ready(ctx: dict) -> Message:
-    """ctx: item_count, total, fee."""
+    """ctx: item_count, total, fee, why, customer_first, cash. The farm was late
+    and the customer got everything back (2026-12-05). why: 'cancelled' (the
+    customer cancelled), 'not_picked' (packed late, not picked up, no new time
+    or extra hour), 'no_time' (packed after the time ended, no new time)."""
     summary = f"{_items(ctx['item_count'])} · {_money(ctx['total'])}"
     fee = ctx.get("fee") or 0
-    cost = f" Its {_money(fee)} service fee comes off your next payout." if fee else ""
+    who = ctx.get("customer_first") or "The customer"
+    whose = _possessive(ctx.get("customer_first") or "the customer")
+    why = ctx.get("why") or "cancelled"
+    if why == "not_picked":
+        reason = f"{who} didn't pick up the order you packed late, and didn't choose a new time."
+    elif why == "no_time":
+        reason = f"You packed the order after {whose} pickup time ended, and they didn't choose a new one within 24 hours."
+    else:
+        reason = f"It wasn't packed by {whose} pickup time, so they cancelled it."
+    outcome = (
+        f"The order was cancelled ({summary})." if ctx.get("cash") else f"They got a full refund ({summary})."
+    )
+    cost = f" The payment processing fee of {_money(fee)} comes off your next payout." if fee else ""
+    body = f"{reason} {outcome} The items are back on your products.{cost}"
     return Message(
         title="An order was cancelled",
-        body=f"It wasn't ready within 24 hours, so the customer cancelled it ({summary}).{cost}",
+        body=body,
         channels=(PUSH, EMAIL),
         url="/(farmer)/(tabs)/orders",
         email_paragraphs=[
-            f"An order ({summary}) wasn't marked ready within 24 hours, so the customer cancelled it and got a full refund.{cost}",
-            "Any stock it had reserved has been put back on your products.",
+            reason,
+            f"{outcome} The items are back on your products.{cost}",
+            "Have each order packed before the customer's pickup time starts, so this doesn't happen.",
         ],
     )
 
@@ -1109,6 +1222,7 @@ def stock_out(ctx: dict) -> Message:
 BUILDERS = {
     "order_placed": order_placed,
     "order_ready": order_ready,
+    "order_ready_choose_time": order_ready_choose_time,
     "pickup_open": pickup_open,
     "pickup_reminder": pickup_reminder,
     "pickup_last_call": pickup_last_call,
@@ -1116,11 +1230,14 @@ BUILDERS = {
     "pickup_missed": pickup_missed,
     "picked_up": picked_up,
     "order_not_ready": order_not_ready,
+    "late_order_refunded": late_order_refunded,
     "problem_received": problem_received,
     "problem_refunded": problem_refunded,
     "problem_declined": problem_declined,
     "pickup_missed_farmer": pickup_missed_farmer,
     "pickup_extended": pickup_extended,
+    "farm_running_late": farm_running_late,
+    "pickup_moved": pickup_moved,
     "order_cancelled_not_ready": order_cancelled_not_ready,
     "problem_refund_farmer": problem_refund_farmer,
     "order_cancelled_by_farm": order_cancelled_by_farm,

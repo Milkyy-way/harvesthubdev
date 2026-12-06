@@ -2,11 +2,13 @@
 test_pods.py first (customers 6 and 11-13 have the free Harvest Pass month).
 
 Deal 1 reaches its goal. Farm B offers 2.5 lb bags of apples, $6.00 regular,
-for $4.50: goal 5 households, 8 bags. The rules refuse a bad deal. Publishing
-sets the stock aside. For the first 24 hours only Harvest Pass members can
-join; then everyone. Joining saves a card and charges nothing. One household
-withdraws. At the deadline every household is charged exactly what it was
-quoted, unclaimed bags go back on sale, and a card that declines is recorded.
+for $4.50: at least 5 customers, at most 8, up to 2 bags each. The rules refuse
+a bad deal. Publishing sets aside stock for the most it could sell. For the
+first 24 hours only Harvest Pass members can join; then everyone. Joining saves
+a card and charges nothing. One customer leaves before the minimum; once the
+minimum joins, nobody can leave (2026-12-05). At the deadline every household
+is charged exactly what it was quoted, unclaimed bags go back on sale, and a
+card that declines is recorded.
 
 Deal 2 misses its goal. Farm C offers basil; two households join, the
 deadline passes, nobody is charged, and the Harvest Pass member is offered the
@@ -76,7 +78,7 @@ base = {"product_id": apples["id"], "share_size": 2.5, "deal_price": 1.80, "goal
 bad = farm_b.post("/farmers/me/deals/preview", {**base, "deal_price": 0.80})
 r.check("the rules refuse 67% off (must be 10-40%)", any("10–40%" in e for e in bad["errors"]), bad["errors"])
 bad = farm_b.post("/farmers/me/deals/preview", {**base, "goal": 2})
-r.check("the rules refuse a goal under 5 households", any("at least" in e for e in bad["errors"]), bad["errors"])
+r.check("the rules refuse a minimum under 3 customers", any("at least 3" in e for e in bad["errors"]), bad["errors"])
 preview = farm_b.post("/farmers/me/deals/preview", base)
 pay = preview["payout"]
 r.check("a good deal has no errors", preview["errors"] == [], preview["errors"])
@@ -87,7 +89,8 @@ stock_before = stock("ZZ Apples")
 deal = farm_b.post("/farmers/me/deals", base)
 deal = farm_b.post(f"/farmers/me/deals/{deal['id']}/publish")
 deal_id = deal["id"]
-r.check("published: 20 lb (8 bags of 2.5 lb) set aside from Farm B's stock", stock("ZZ Apples") == stock_before - 20, (stock_before, stock("ZZ Apples")))
+r.check("published: 40 lb (8 customers x up to 2 bags of 2.5 lb) set aside from Farm B's stock",
+        stock("ZZ Apples") == stock_before - 40, (stock_before, stock("ZZ Apples")))
 
 print("\n== Deal 1: members first, then everyone")
 set_phase(deal_id, "early")
@@ -103,13 +106,16 @@ expect_refused("joining with 3 bags is refused (2 per household)",
 
 set_phase(deal_id, "live")
 hh.run_jobs()
-for person in (c12, c13, c1, c3):
+for person in (c12, c13):
     quotes[person.id] = join(person, deal_id)
-quotes[c4.id] = join(c4, deal_id, card="pm_card_chargeCustomerFail")  # saves, then declines at the deadline
 join(c5, deal_id)
 c5.post(f"/deals/{deal_id}/withdraw")
-r.check("a household can withdraw well before the deadline",
+r.check("before the minimum, a customer can leave",
         hh.q1("select status from group_commits where deal_id = %(d)s and customer_id = %(c)s", d=deal_id, c=c5.id)["status"] != "active")
+for person in (c1, c3):
+    quotes[person.id] = join(person, deal_id)
+quotes[c4.id] = join(c4, deal_id, card="pm_card_chargeCustomerFail")  # saves, then declines at the deadline
+expect_refused("once the minimum joins, nobody can leave", lambda: c12.post(f"/deals/{deal_id}/withdraw"), 409, "locked in")
 expect_refused("joining twice is refused", lambda: c12.post(f"/deals/{deal_id}/join", {"units": 1}), contains="already joined")
 view = c7.get(f"/deals/{deal_id}")
 r.check("6 households have joined, goal 5: the deal shows the goal is met", view["households"] == 6 and view["status"] in ("goal_met", "live", "full"), (view["households"], view["status"]))
@@ -142,7 +148,7 @@ returned = hh.q1(
     "and s.farmer_id = %(f)s and c.created_at >= %(t)s", d=deal_id, f=farm_b.id, t=t0)["n"]
 if returned:
     r.note(f"{returned} lb came back from earlier runs' declined deal orders, dropped after their retry")
-r.check("unclaimed bags went back on sale: 20 lb set aside, 7 bags (18 lb, rounded up) kept",
+r.check("unclaimed bags went back on sale: 40 lb set aside, 7 bags (18 lb, rounded up) kept",
         stock("ZZ Apples") == stock_before - 18 + returned, (stock_before, stock("ZZ Apples"), returned))
 r.check("the farmer sees the paid orders", len({o["so_id"] for o in done.values() if o["status"] == "paid"} &
                                                {x["id"] for x in farm_b.get("/farmers/me/orders", params={"view": "to_prepare"})["items"]}) == 5)

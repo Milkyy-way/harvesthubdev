@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, RefreshControl, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, chartColors } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
@@ -23,6 +23,7 @@ import type { CustomerDealCard } from '../../../types/deals';
 import { canGoForward, currentPeriod, periodPhrase, shortName, type Period } from '../../../lib/period';
 import type { OrderStatus } from '../../../types/orders';
 import { requestOrdersTab } from '../../../lib/ordersTabRequest';
+import { useTourTarget } from '../../../lib/tourTargets';
 
 // "+2 vs Oct" / "-$5.00 vs Oct" / "Same as Oct", for the period before.
 function versus(now: number, before: number, name: string, money = false): string {
@@ -61,6 +62,17 @@ function toDonutSegments(categories: CategorySpend[]): DonutSegment[] {
 
 export default function CustomerDashboard() {
   const router = useRouter();
+  // The tour (2026-12-05) points at the three "Ways to save": it scrolls each
+  // one to the top of the list, then lights it up.
+  const scrollRef = useRef<ScrollView>(null);
+  const wayTops = useRef<Record<string, number>>({});
+  const scrollToWay = (name: string) => {
+    const y = wayTops.current[name];
+    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(y - spacing.sm, 0), animated: true });
+  };
+  const passRef = useTourTarget('savings:pass', () => scrollToWay('pass'));
+  const dealsRef = useTourTarget('savings:deals', () => scrollToWay('deals'));
+  const podsRef = useTourTarget('savings:pods', () => scrollToWay('pods'));
   const [period, setPeriod] = useState<Period>(() => currentPeriod('month'));
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -163,6 +175,7 @@ export default function CustomerDashboard() {
         </View>
       ) : (
         <ScrollView
+          ref={scrollRef}
           style={styles.scroll}
           contentContainerStyle={styles.content}
           refreshControl={
@@ -267,9 +280,16 @@ export default function CustomerDashboard() {
           </View>
 
           <SectionTitle title="Ways to save" />
-          <HarvestPassCard overview={membership} onChanged={setMembership} />
-          <DealsHomeRail deals={deals} />
-          <PodsHomeCard pods={pods} isMember={membership?.is_member ?? false} />
+          <View ref={passRef} collapsable={false} onLayout={(e) => (wayTops.current.pass = e.nativeEvent.layout.y)}>
+            <HarvestPassCard overview={membership} onChanged={setMembership} />
+          </View>
+          <View ref={dealsRef} collapsable={false} onLayout={(e) => (wayTops.current.deals = e.nativeEvent.layout.y)}>
+            <DealsHomeRail deals={deals} showEmpty />
+          </View>
+          <View ref={podsRef} collapsable={false} onLayout={(e) => (wayTops.current.pods = e.nativeEvent.layout.y)}>
+            {pods ? <SectionTitle title="Neighborhood pods" actionLabel="How it works" onAction={() => router.push('/(customer)/learn/pods' as Href)} /> : null}
+            <PodsHomeCard pods={pods} isMember={membership?.is_member ?? false} />
+          </View>
         </ScrollView>
       )}
     </View>

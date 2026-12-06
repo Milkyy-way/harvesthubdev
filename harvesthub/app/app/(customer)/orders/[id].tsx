@@ -14,6 +14,7 @@ import { discardCheckout, useOrderPayment } from '../../../lib/orderPayment';
 import { OrderStoreSection } from '../../../components/customer/OrderStoreSection';
 import { OrderPassNote } from '../../../components/customer/OrderPassNote';
 import { ReportProblemSheet, type ProblemSubmission } from '../../../components/customer/ReportProblemSheet';
+import { PickupTimeSheet } from '../../../components/customer/PickupTimeSheet';
 import type { MembershipOverview } from '../../../types/membership';
 import type { Order, ResumePaymentResponse, StoreOrder } from '../../../types/orders';
 
@@ -29,6 +30,8 @@ export default function OrderDetailScreen() {
   const [cancellingOrder, setCancellingOrder] = useState(false);
   const [ratingStoreOrderId, setRatingStoreOrderId] = useState<string | null>(null);
   const [reporting, setReporting] = useState<StoreOrder | null>(null);
+  // The farm packed it late: choosing a new pickup time (2026-12-05).
+  const [moving, setMoving] = useState<StoreOrder | null>(null);
   const { session } = useAuth();
   const [sendingReport, setSendingReport] = useState(false);
   const payForOrder = useOrderPayment();
@@ -69,7 +72,7 @@ export default function OrderDetailScreen() {
   const confirmCancelStore = (storeOrder: StoreOrder) => {
     const payment = order?.payment;
     // What comes back is the server's sum (2026-11-20): everything except the
-    // service fee, or all of it when the farm didn't pack it within a day.
+    // service fee, or all of it when the farm was late (not packed by the start of the pickup time).
     const refund = storeOrder.cancel_refund ?? 0;
     const money =
       refund > 0
@@ -341,6 +344,7 @@ export default function OrderDetailScreen() {
             busy={busyStoreOrderId === storeOrder.id}
             onCancel={() => confirmCancelStore(storeOrder)}
             onExtendPickup={() => extendPickup(storeOrder)}
+            onChoosePickupTime={() => setMoving(storeOrder)}
             onReportProblem={() => setReporting(storeOrder)}
             onAnswerCollected={(collected) => answerCollected(storeOrder, collected)}
             onRate={(rating, comment) => rateStore(storeOrder.id, rating, comment)}
@@ -361,6 +365,15 @@ export default function OrderDetailScreen() {
         }
       />
       <ReportProblemSheet storeOrder={reporting} submitting={sendingReport} onClose={() => setReporting(null)} onSubmit={sendReport} />
+      <PickupTimeSheet
+        orderId={order.id}
+        storeOrder={moving}
+        onClose={() => setMoving(null)}
+        onMoved={(updated) => {
+          setOrder(updated);
+          setMoving(null);
+        }}
+      />
     </View>
   );
 }

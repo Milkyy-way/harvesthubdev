@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
+import { LearnLink } from '../../components/learn/LearnLink';
 import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
 import { TextField } from '../../components/TextField';
@@ -150,6 +151,7 @@ export default function DeliverySettingsScreen() {
             <Text style={styles.caption}>
               Several customers near each other, one drop point: one stop for you, with all their orders. Off until you turn it on.
             </Text>
+            <LearnLink label="How pods work" href="/(farmer)/learn/pods" />
           </View>
           <Switch
             value={settings.offers_delivery && settings.offers_pod_delivery}

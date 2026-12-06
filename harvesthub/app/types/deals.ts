@@ -17,10 +17,10 @@ export const DEAL_STATUS_LABELS: Record<DealStatus, string> = {
   scheduled: 'Scheduled',
   early_access: 'Members only',
   live: 'Live',
-  goal_met: 'Goal met',
+  goal_met: 'Minimum reached',
   full: 'Full',
   closing: 'Closing',
-  unlocked: 'Unlocked',
+  unlocked: 'Went ahead',
   expired: 'Expired',
   cancelled: 'Cancelled',
   fulfilled: 'Fulfilled',
@@ -219,18 +219,18 @@ export function dealLine(deal: CustomerDealCard): string {
     case 'early_access':
       return `Members joining now · ${deal.households} of ${deal.goal}`;
     case 'goal_met':
-      return `Unlocked · ${Math.max(deal.capacity - deal.shares_claimed, 0)} shares left`;
+      return `The deal is on · ${Math.max(deal.capacity - deal.households, 0)} spots left`;
     case 'full':
-      return 'All shares claimed';
+      return 'Full';
     case 'closing':
       return 'Closing now';
     case 'unlocked':
-      return 'It unlocked';
+      return 'It went ahead';
     case 'expired':
       return "Didn't reach its goal";
     case 'cancelled':
       return 'Cancelled by the farm';
     default:
-      return `${Math.max(deal.goal - deal.households, 0)} more to unlock`;
+      return `${Math.max(deal.goal - deal.households, 0)} more needed`;
   }
 }

@@ -13,9 +13,23 @@ checkout can use it without a circular import.
     The farm can still confirm it for LATE_CONFIRM if the customer turns up.
   * A farm that hasn't tapped Ready within NOT_READY_LIMIT of the order:
     the customer can cancel with everything back, as if the farm cancelled.
+    With a pickup time chosen at checkout, the farm is late from the START
+    of that time instead (2026-12-05/06):
+      - until it's packed, the customer can cancel with everything back;
+      - packed late, during the time: they have until its end (at least
+        PICKUP_EXTENSION from the tap) and can't cancel. Adding the extra
+        hour or choosing a new time means they've taken it on: missed, it's
+        an ordinary "not picked". If they do neither and don't come, they get
+        everything back and it isn't held against them;
+      - packed after the time ended: no new window. The customer chooses a
+        new time (once, within MOVE_AHEAD_DAYS) or cancels; neither within
+        NEW_TIME_LIMIT and it's cancelled with everything back.
+    Whenever the customer gets everything back because the farm was late, the
+    farm pays only Stripe's fee on it (orders.farm_late_amounts).
   * After CASH_NO_SHOW_LIMIT cash orders not picked up, a customer pays in
     the app.
-  * Customers can't cancel once the farm has packed the order (tapped Ready).
+  * Customers can't cancel once the farm has packed the order (tapped Ready),
+    except when it was packed after their pickup time ended (above).
 """
 from datetime import timedelta
 
@@ -30,6 +44,8 @@ PICKUP_EXTENSION = timedelta(hours=1)
 READY_FROM_MAX_AHEAD = timedelta(days=3)
 LATE_CONFIRM = timedelta(hours=24)
 NOT_READY_LIMIT = timedelta(hours=24)
+NEW_TIME_LIMIT = timedelta(hours=24)
+MOVE_AHEAD_DAYS = 3
 CODE_TRIES = 5
 CODE_LOCK = timedelta(minutes=15)
 CASH_NO_SHOW_LIMIT = 2

@@ -111,6 +111,21 @@ export default function ProductEditor() {
   }, [id, isNew]);
 
   const update = (patch: Partial<FormState>) => setForm((prev) => ({ ...prev, ...patch }));
+  // On a new product the tax type follows the category until the farmer picks
+  // one: bakery is prepared food, Home & body isn't food. Honey and jam share
+  // Pantry, so it stays on Fresh / raw and the farmer changes jam themselves.
+  const [taxPicked, setTaxPicked] = useState(false);
+  const pickTax = (taxCategory: TaxCategory) => {
+    setTaxPicked(true);
+    update({ taxCategory });
+  };
+  const pickCategory = (categorySlug: string | null) => {
+    if (isNew && !taxPicked && categorySlug) {
+      update({ categorySlug, taxCategory: categorySlug === 'bakery' ? 'prepared' : categorySlug === 'home' ? 'nonfood' : 'raw' });
+    } else {
+      update({ categorySlug });
+    }
+  };
 
   const handlePickPhoto = async () => {
     try {
@@ -234,7 +249,7 @@ export default function ProductEditor() {
               options={categories.map((c) => ({ value: c.slug, label: c.name }))}
               value={form.categorySlug ? [form.categorySlug] : []}
               multiple={false}
-              onChange={(next) => update({ categorySlug: next[0] ?? null })}
+              onChange={(next) => pickCategory(next[0] ?? null)}
             />
             {fieldErrors.categorySlug ? <Text style={styles.fieldError}>{fieldErrors.categorySlug}</Text> : null}
             <TextField
@@ -293,13 +308,19 @@ export default function ProductEditor() {
               selected={form.taxCategory === 'raw'}
               title="Fresh / raw"
               body="Sold as harvested — fruit, vegetables, eggs, honey, cuts of meat."
-              onPress={() => update({ taxCategory: 'raw' })}
+              onPress={() => pickTax('raw')}
             />
             <TaxOption
               selected={form.taxCategory === 'prepared'}
               title="Prepared"
               body="Made or cooked — jams, baked goods, ready-to-eat food. Usually taxed at a higher rate."
-              onPress={() => update({ taxCategory: 'prepared' })}
+              onPress={() => pickTax('prepared')}
+            />
+            <TaxOption
+              selected={form.taxCategory === 'nonfood'}
+              title="Not food"
+              body="Soap, candles, crafts and other goods. Taxed like anything else you buy in a shop."
+              onPress={() => pickTax('nonfood')}
             />
           </View>
 

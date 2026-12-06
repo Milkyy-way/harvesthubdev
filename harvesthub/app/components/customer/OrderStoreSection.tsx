@@ -24,6 +24,8 @@ type Props = {
   busy: boolean;
   onCancel: () => void;
   onExtendPickup: () => void;
+  /** The farm packed it late: choose a new pickup time (2026-12-05). */
+  onChoosePickupTime: () => void;
   onReportProblem: () => void;
   onAnswerCollected: (collected: boolean) => void;
   /** Resolves true once the rating (and comment) is saved. */
@@ -62,6 +64,7 @@ export function OrderStoreSection({
   busy,
   onCancel,
   onExtendPickup,
+  onChoosePickupTime,
   onReportProblem,
   onAnswerCollected,
   onRate,
@@ -143,6 +146,18 @@ export function OrderStoreSection({
     storeOrder.pickup?.starts_at &&
     storeOrder.pickup?.ends_at
       ? pickupWindow(storeOrder.pickup.starts_at, storeOrder.pickup.ends_at)
+      : null;
+  // The farm was late (2026-12-05). Facts only on screen; the buttons speak
+  // for themselves (the user's choice, 2026-12-06).
+  const chooseBy = storeOrder.status === 'ready_for_pickup' ? storeOrder.pickup?.choose_by ?? null : null;
+  const canMove = !!storeOrder.pickup?.can_move;
+  const movedTo =
+    storeOrder.status === 'ready_for_pickup' && storeOrder.pickup?.moved && storeOrder.pickup.starts_at && storeOrder.pickup.ends_at
+      ? pickupWindow(storeOrder.pickup.starts_at, storeOrder.pickup.ends_at)
+      : null;
+  const lateRefundNote =
+    storeOrder.status === 'cancelled' && storeOrder.cancelled_by === 'admin' && storeOrder.fulfillment_method === 'pickup'
+      ? storeOrder.cancellation_reason
       : null;
 
   return (
@@ -277,19 +292,35 @@ export function OrderStoreSection({
             : "The farm is packing your order. When it's ready you'll get a 4-digit pickup code here, and 3 hours to pick it up."}
         </Text>
       ) : null}
-      {preparing && notReadyInTime && canCancel ? (
-        <Text style={styles.note}>
-          {chosenTime
-            ? "The farm didn't have this order ready by the end of your pickup time."
-            : "The farm hasn't packed this order within a day."}{' '}
-          You can keep waiting, or cancel it and get everything back
-          {storeOrder.cancel_refund ? ` ($${storeOrder.cancel_refund.toFixed(2)})` : ''}.
-        </Text>
+      {preparing && notReadyInTime ? (
+        <Text style={styles.note}>{storeOrder.farm_name} hasn&apos;t packed your order yet.</Text>
+      ) : null}
+
+      {chooseBy ? (
+        <View style={styles.chooseCard}>
+          <Text style={styles.chooseTitle}>Your order is packed</Text>
+          <Text style={styles.chooseText}>Please choose a pickup time by {dayAndClock(chooseBy)}.</Text>
+          {canMove ? (
+            <Pressable style={styles.chooseButton} onPress={onChoosePickupTime} disabled={busy} accessibilityRole="button">
+              <MaterialIcons name="event" size={16} color={colors.white} />
+              <Text style={styles.chooseButtonText}>Choose a pickup time</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       <PickupCodeCard storeOrder={storeOrder} paysAtPickup={paysAtPickup} busy={busy} onExtend={onExtendPickup} />
 
-      {storeOrder.status === 'ready_for_pickup' && !canCancel && storeOrder.cancel_blocked_reason ? (
+      {canMove && !chooseBy ? (
+        <Pressable style={styles.moveButton} onPress={onChoosePickupTime} disabled={busy} accessibilityRole="button">
+          <MaterialIcons name="event" size={16} color={colors.primary} />
+          <Text style={styles.moveText}>Choose a new time</Text>
+        </Pressable>
+      ) : null}
+      {movedTo ? <Text style={styles.hint}>Pickup moved to {movedTo}.</Text> : null}
+      {lateRefundNote ? <Text style={styles.hint}>{lateRefundNote}.</Text> : null}
+
+      {storeOrder.status === 'ready_for_pickup' && !canCancel && !canMove && storeOrder.cancel_blocked_reason ? (
         <Text style={styles.hint}>The farm has packed this order, so it can&apos;t be cancelled now.</Text>
       ) : null}
       {storeOrder.status === 'not_picked' ? (
@@ -526,6 +557,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
+  chooseCard: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.sm, alignItems: 'center' },
+  chooseTitle: { fontFamily: fonts.headlineBold, fontSize: 18, color: colors.primaryDark },
+  chooseText: { fontSize: 13.5, lineHeight: 19, color: colors.text, marginTop: 2, textAlign: 'center' },
+  chooseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    marginTop: spacing.sm,
+    minWidth: 200,
+  },
+  chooseButtonText: { fontSize: 14, fontWeight: '700', color: colors.white },
+  moveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.pill,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    minWidth: 180,
+  },
+  moveText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   askCard: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm },
   askTitle: { fontSize: 14, fontWeight: '700', color: colors.text },
   askText: { fontSize: 12.5, lineHeight: 18, color: colors.text, marginTop: 2 },

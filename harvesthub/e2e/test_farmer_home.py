@@ -1,7 +1,8 @@
 """The farmer's Home feed, Dashboard and stock alerts (2026-11-28), end to end
 on the live preview setup. Needs migration 0044. Run after test_statements.py.
 
-1. Home: the feed's parts, "Needs you now" most urgent first, stock lowest first.
+1. Home: the feed's parts, "Needs you now" most urgent first, stock lowest first,
+   and the "Get your farm ready" checklist ticked from what Farm A has (2026-12-05).
 2. Stock alerts, on a test product of Farm A ("ZZ Stock Alert Test", hidden
    again at the end): running low, then sold out, each told once; a restock
    clears it.
@@ -30,6 +31,10 @@ levels = [rank[s["level"]] for s in home["stock"] if s["is_active"]]
 r.check("stock: sold out and running low first", levels == sorted(levels), [s["level"] for s in home["stock"]][:8])
 r.check("every product says how many are left and its level",
         all({"quantity", "low_at", "level", "fill"} <= set(s) for s in home["stock"]))
+setup = home.get("setup") or {}
+r.check("the checklist has its five items", set(setup) == {"profile", "pickup_hours", "product", "delivery", "deal"}, setup)
+r.check("Farm A has products and pickup hours, so those are ticked",
+        setup.get("product") is True and setup.get("pickup_hours") is True, setup)
 
 print("\n== 2. Stock alerts")
 mine = {p["name"]: p for p in a.get("/farmers/me/products")}

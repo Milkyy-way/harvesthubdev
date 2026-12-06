@@ -179,6 +179,29 @@ def upcoming_slots(db: Session, farmer_id, now: datetime) -> list[tuple[datetime
     return sorted(slots)
 
 
+def move_slots(db: Session, farmer_id, now: datetime, ahead_days: int, current_start: datetime | None = None) -> list[tuple[datetime, datetime]]:
+    """A new pickup time for an order the farm packed late (2026-12-05): the
+    farm's blocks with at least an hour left, starting within ahead_days. It's
+    already packed, so no packing time; a block that has started counts, and
+    the one the current window started in doesn't."""
+    rows = _hours(db, farmer_id)
+    if not rows:
+        return []
+    today = to_local(now).date()
+    last_start = now + timedelta(days=ahead_days)
+    slots = []
+    for offset in range(ahead_days + 1):
+        day = today + timedelta(days=offset)
+        for r in rows:
+            if r.weekday == day.weekday():
+                slots.extend(
+                    s for s in _blocks(day, r.start_time, r.end_time) if s[1] >= now + MIN_SLOT and s[0] <= last_start
+                )
+    if current_start is not None:
+        slots = [s for s in slots if s[0] != current_start]
+    return sorted(slots)
+
+
 def _day_label(starts_at: datetime, now: datetime) -> str:
     day, today = to_local(starts_at).date(), to_local(now).date()
     if day == today:

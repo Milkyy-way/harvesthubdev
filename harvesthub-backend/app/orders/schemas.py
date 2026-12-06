@@ -54,6 +54,13 @@ class PickupOut(BaseModel):
     not_picked_at: Optional[str] = None
     # Not packed by then: the customer can cancel with everything back.
     free_cancel_from: Optional[str] = None
+    # The farm packed it late (2026-12-05). can_move: choose a new time, once.
+    # choose_by: packed after the time ended, so there's no window (and no
+    # code) until they choose one by then.
+    packed_late: bool = False
+    moved: bool = False
+    can_move: bool = False
+    choose_by: Optional[str] = None
 
 
 class ProblemOut(BaseModel):
@@ -171,6 +178,22 @@ class CancelRequest(BaseModel):
 
 class CollectedRequest(BaseModel):
     collected: bool
+
+
+class MovePickupRequest(BaseModel):
+    starts_at: str  # one of the slots from GET .../pickup-times
+
+
+class MoveSlotOut(BaseModel):
+    starts_at: str
+    ends_at: str
+    label: str  # "Sat, Dec 6 · 9 AM–12 PM"
+    day: str  # "Today", "Tomorrow" or "Sat, Dec 6"
+    time: str  # "9 AM–12 PM"
+
+
+class MoveOptionsOut(BaseModel):
+    slots: list[MoveSlotOut]
 
 
 class ProblemItemIn(BaseModel):

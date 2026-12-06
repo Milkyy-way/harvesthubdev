@@ -87,6 +87,12 @@ class StoreOrder(Base):
     pickup_code_locked_until = Column(TIMESTAMP(timezone=True), nullable=True)
     pickup_confirmed_by = Column(String, nullable=True)  # 'code' | 'backup'
     pickup_backup_reason = Column(String, nullable=True)
+    # The farm was late (0047): it tapped Ready after the chosen time started;
+    # the customer chose a new time (once); packed after the chosen time
+    # ended, the customer chooses a new time by pickup_choose_by.
+    packed_late = Column(Boolean, nullable=False, default=False)
+    pickup_moved_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    pickup_choose_by = Column(TIMESTAMP(timezone=True), nullable=True)
     # Handed over (picked up, or delivered), or the window ended without it.
     completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
     not_picked_at = Column(TIMESTAMP(timezone=True), nullable=True)

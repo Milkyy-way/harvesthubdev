@@ -13,16 +13,20 @@ type Props = {
   variant?: 'icons' | 'pills';
 };
 
-// The 8 category slugs are fixed by 0008's CHECK constraint.
+// The 12 category slugs are fixed by 0046's CHECK constraint.
 const CATEGORY_EMOJI: Record<string, string> = {
   vegetables: '🥕',
   fruits: '🍎',
-  eggs: '🥚',
-  dairy: '🥛',
-  meat: '🥩',
   herbs: '🌿',
+  eggs: '🥚',
+  dairy: '🧀',
+  meat: '🥩',
+  seafood: '🐟',
+  bakery: '🍞',
+  pantry: '🍯',
+  drinks: '🧃',
   flowers: '🌻',
-  honey: '🍯',
+  home: '🧼',
 };
 
 export function CategoryRail({ categories, selectedSlug, onSelect, variant = 'pills' }: Props) {

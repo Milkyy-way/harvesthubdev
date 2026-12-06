@@ -1,6 +1,7 @@
 // Matches the FastAPI backend's order schemas
 // (harvesthub-backend/app/orders/schemas.py).
 import type { DeliveryProgress } from './delivery';
+import type { PickupSlot } from './pickup';
 
 export type FulfillmentMethod = 'pickup' | 'delivery';
 // 'card' covers everything the native Stripe PaymentSheet offers (manually
@@ -47,6 +48,18 @@ export interface PickupInfo {
   not_picked_at: string | null;
   // Not packed by then: cancelling gives everything back.
   free_cancel_from: string | null;
+  // The farm packed it late (2026-12-05): the customer can choose a new time,
+  // once (can_move). Packed after the time ended, there's no window or code
+  // until they choose one, by choose_by. Optional for older servers.
+  packed_late?: boolean;
+  moved?: boolean;
+  can_move?: boolean;
+  choose_by?: string | null;
+}
+
+// GET /orders/{id}/store/{store_order_id}/pickup-times
+export interface MoveOptions {
+  slots: PickupSlot[];
 }
 
 export type ProblemReason = 'missing_item' | 'damaged' | 'wrong_item' | 'quality' | 'farm_closed' | 'other';

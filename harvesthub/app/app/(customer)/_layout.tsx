@@ -25,6 +25,7 @@ export default function CustomerLayout() {
         <Stack.Screen name="deals/index" />
         <Stack.Screen name="deals/[id]" />
         <Stack.Screen name="invite/[code]" />
+        <Stack.Screen name="learn/[topic]" />
       </Stack>
     </CheckoutDraftProvider>
   );

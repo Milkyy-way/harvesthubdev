@@ -8,8 +8,9 @@ import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { TextField } from '../../../components/TextField';
-import { DealPayoutPanel } from '../../../components/farmer/DealPayoutPanel';
 import { DEAL_STATUS_LABELS, OPEN_DEAL_STATUSES, type Deal } from '../../../types/deals';
+
+const money = (n: number) => `$${n.toFixed(2)}`;
 
 const when = (iso: string) =>
   `${new Date(iso).toLocaleString('en-US', {
@@ -63,6 +64,20 @@ export default function DealScreen() {
 
   const open = OPEN_DEAL_STATUSES.includes(deal.status);
   const needsReason = deal.status === 'goal_met' || deal.status === 'unlocked';
+  // Save stays grey until something is actually changed (owner's test,
+  // 2026-12-05), so an untouched form doesn't look unsaved.
+  const priceValue = Number(price);
+  const goalValue = /^\d+$/.test(goal.trim()) ? Number(goal) : NaN;
+  const capacityValue = /^\d+$/.test(capacity.trim()) ? Number(capacity) : NaN;
+  const changed = priceValue !== deal.deal_price || goalValue !== deal.goal || capacityValue !== deal.capacity;
+  const valid = priceValue > 0 && goalValue > 0 && capacityValue > 0;
+  const canSave = changed && valid && !busy;
+  const undoChanges = () => {
+    setPrice(deal.deal_price.toFixed(2));
+    setGoal(String(deal.goal));
+    setCapacity(String(deal.capacity));
+  };
+  const showEarnings = deal.status === 'draft' || open;
 
   const run = async (action: () => Promise<void>, failure: string) => {
     setBusy(true);
@@ -89,7 +104,7 @@ export default function DealScreen() {
   const publish = () =>
     Alert.alert(
       'Publish this deal?',
-      `${deal.payout.reserved_quantity} ${deal.unit} leave your regular stock. After this you can only lower the price, lower the goal or add more.`,
+      `${deal.payout.reserved_quantity} ${deal.unit} are held from your stock while it runs. After publishing you can lower the price, lower the minimum or raise the maximum.`,
       [
         { text: 'Not yet', style: 'cancel' },
         {
@@ -120,7 +135,7 @@ export default function DealScreen() {
   const extend = () =>
     Alert.alert(
       `Add ${extendDays} ${extendDays === 1 ? 'day' : 'days'}?`,
-      'You can only do this once. Everyone who has joined is told, and they may withdraw.',
+      'You can only do this once. Everyone who has joined is told, and they can still leave until it reaches the minimum.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -183,7 +198,9 @@ export default function DealScreen() {
         {deal.status !== 'draft' && deal.status !== 'scheduled' ? (
           <>
             <Text style={styles.progress}>
-              {deal.households} of {deal.goal} households · {deal.shares_claimed} of {deal.capacity} shares
+              {deal.households >= deal.goal
+                ? `The deal is on · ${deal.households} of up to ${deal.capacity} customers`
+                : `${deal.households} of ${deal.goal} customers needed · up to ${deal.capacity}`}
             </Text>
             <View style={styles.track}>
               <View
@@ -211,18 +228,36 @@ export default function DealScreen() {
         ) : null}
 
         {deal.waitlist_count > 0 ? <Row label="On the waitlist" value={String(deal.waitlist_count)} /> : null}
-        <Row label="Customers needed" value={String(deal.goal)} />
-        <Row label="Most you can supply" value={String(deal.capacity)} />
-        <Row label="Limit per customer" value={String(deal.max_units)} />
-        {deal.reserved_quantity > 0 ? <Row label="Set aside from stock" value={`${deal.reserved_quantity} ${deal.unit}`} /> : null}
-        {deal.member_opens_at ? <Row label="Members from" value={when(deal.member_opens_at)} /> : null}
-        {deal.public_opens_at ? <Row label="Everyone from" value={when(deal.public_opens_at)} /> : null}
-        {deal.deadline_at ? <Row label="Closes" value={when(deal.deadline_at)} /> : null}
-        {deal.fulfillment_date ? <Row label="Customers get it" value={dayLabel(deal.fulfillment_date)} /> : null}
-        <Row label="Regular price offer if it misses" value={deal.subscriber_fallback ? 'Members, 24 hours' : 'Off'} />
+        <Row label="Minimum customers" value={String(deal.goal)} />
+        <Row label="Maximum customers" value={String(deal.capacity)} />
+        <Row label="Each customer can buy" value={deal.max_units === 1 ? '1 only' : `Up to ${deal.max_units}`} />
+        {deal.reserved_quantity > 0 ? <Row label="Held from your stock" value={`${deal.reserved_quantity} ${deal.unit}`} /> : null}
+        {deal.member_opens_at ? <Row label="Members can join from" value={when(deal.member_opens_at)} /> : null}
+        {deal.public_opens_at ? <Row label="Everyone can join from" value={when(deal.public_opens_at)} /> : null}
+        {deal.deadline_at ? <Row label="Joining closes" value={when(deal.deadline_at)} /> : null}
+        {deal.fulfillment_date ? <Row label="Ready for pickup or delivery" value={dayLabel(deal.fulfillment_date)} /> : null}
+        <Row
+          label="If too few join"
+          value={deal.subscriber_fallback ? 'Members can buy at your regular price for 24 hours' : 'Nobody pays'}
+        />
         {deal.cancel_reason ? <Row label="Cancelled because" value={deal.cancel_reason} /> : null}
 
-        <DealPayoutPanel payout={deal.payout} goal={deal.goal} capacity={deal.capacity} />
+        {showEarnings ? (
+          <View style={styles.earn}>
+            <Text style={styles.earnTitle}>If the deal happens, you earn</Text>
+            <View style={styles.earnRow}>
+              <Text style={styles.earnLabel}>At the minimum: {deal.goal} customers, 1 each</Text>
+              <Text style={styles.earnValue}>{money(deal.payout.net_at_goal)}</Text>
+            </View>
+            <View style={styles.earnRow}>
+              <Text style={styles.earnLabel}>
+                At the maximum: {deal.capacity} customers, {deal.max_units} each
+              </Text>
+              <Text style={styles.earnValue}>{money(deal.payout.net_at_capacity)}</Text>
+            </View>
+            <Text style={styles.earnNote}>After HarvestHub&apos;s {Math.round(deal.payout.commission_rate * 100)}% commission.</Text>
+          </View>
+        ) : null}
 
         {deal.status === 'draft' ? (
           <>
@@ -244,24 +279,36 @@ export default function DealScreen() {
         {open ? (
           <>
             <Text style={styles.sectionTitle}>Change the deal</Text>
-            <Text style={styles.caption}>You can lower the price, lower the goal or add more. Nothing can go the other way.</Text>
+            <Text style={styles.caption}>
+              You can lower the price, lower the minimum or raise the maximum. Customers who joined are told about better terms.
+            </Text>
             <View style={styles.row}>
               <View style={styles.flex1}>
                 <Text style={styles.fieldLabel}>Price ($ / {deal.unit})</Text>
-                <TextField value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+                <TextField value={price} onChangeText={setPrice} keyboardType="decimal-pad" accessibilityLabel="Deal price" />
               </View>
               <View style={styles.flex1}>
-                <Text style={styles.fieldLabel}>Goal</Text>
-                <TextField value={goal} onChangeText={setGoal} keyboardType="number-pad" />
+                <Text style={styles.fieldLabel}>Minimum</Text>
+                <TextField value={goal} onChangeText={setGoal} keyboardType="number-pad" accessibilityLabel="Minimum customers" />
               </View>
               <View style={styles.flex1}>
-                <Text style={styles.fieldLabel}>Most you can supply</Text>
-                <TextField value={capacity} onChangeText={setCapacity} keyboardType="number-pad" />
+                <Text style={styles.fieldLabel}>Maximum</Text>
+                <TextField value={capacity} onChangeText={setCapacity} keyboardType="number-pad" accessibilityLabel="Maximum customers" />
               </View>
             </View>
-            <Pressable style={[styles.primary, busy && styles.disabled]} onPress={saveChanges} disabled={busy}>
+            <Pressable
+              style={[styles.primary, !canSave && styles.disabled]}
+              onPress={saveChanges}
+              disabled={!canSave}
+              accessibilityState={{ disabled: !canSave }}
+            >
               {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryText}>Save changes</Text>}
             </Pressable>
+            {changed ? (
+              <Pressable style={styles.secondary} onPress={undoChanges} disabled={busy}>
+                <Text style={styles.secondaryText}>Undo changes</Text>
+              </Pressable>
+            ) : null}
 
             {deal.can_extend ? (
               <>
@@ -362,6 +409,12 @@ const styles = StyleSheet.create({
   },
   infoLabel: { flex: 1, fontSize: 13.5, color: colors.textMuted },
   infoValue: { flex: 1, fontSize: 13.5, fontWeight: '600', color: colors.text, textAlign: 'right' },
+  earn: { backgroundColor: colors.tint, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.lg },
+  earnTitle: { fontSize: 14.5, fontWeight: '700', color: colors.primaryDark, marginBottom: 2 },
+  earnRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 3 },
+  earnLabel: { flex: 1, fontSize: 13.5, lineHeight: 19, color: colors.text },
+  earnValue: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: colors.primaryDark, fontVariant: ['tabular-nums'] },
+  earnNote: { fontSize: 12, lineHeight: 17, color: colors.textMuted, marginTop: 2 },
   sectionTitle: { fontFamily: fonts.headline, fontSize: 19, color: colors.text, marginTop: spacing.lg, marginBottom: spacing.sm },
   caption: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted },
   row: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },

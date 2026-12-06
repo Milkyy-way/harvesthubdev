@@ -10,6 +10,8 @@ from app.orders.schemas import (
     OrderOut,
     CancelRequest,
     CollectedRequest,
+    MoveOptionsOut,
+    MovePickupRequest,
     ProblemReportRequest,
     ReorderResponse,
     ResumePaymentResponse,
@@ -107,6 +109,24 @@ def complete_store(
 def extend_pickup(order_id: str, store_order_id: str, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
     # One extra hour, once, while the pickup window is open.
     return pickup_service.extend(db, str(customer.id), order_id, store_order_id)
+
+
+@router.get("/{order_id}/store/{store_order_id}/pickup-times", response_model=MoveOptionsOut)
+def pickup_times(order_id: str, store_order_id: str, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
+    # The farm packed it late (2026-12-05): the times it can move to.
+    return pickup_service.move_options(db, str(customer.id), order_id, store_order_id)
+
+
+@router.post("/{order_id}/store/{store_order_id}/pickup-time", response_model=OrderOut)
+def move_pickup(
+    order_id: str,
+    store_order_id: str,
+    payload: MovePickupRequest,
+    db: Session = Depends(get_db),
+    customer=Depends(get_current_customer),
+):
+    # A new pickup time for a late-packed order, once.
+    return pickup_service.move(db, str(customer.id), order_id, store_order_id, payload.starts_at)
 
 
 @router.post("/{order_id}/store/{store_order_id}/collected", response_model=OrderOut)

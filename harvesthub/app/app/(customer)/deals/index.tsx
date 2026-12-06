@@ -10,6 +10,7 @@ import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
 import { DealProgressBar } from '../../../components/customer/DealProgressBar';
 import { DealAlertsPrompt } from '../../../components/customer/DealAlertsPrompt';
+import { LearnLink } from '../../../components/learn/LearnLink';
 import { dealLine, timeLeft, type CustomerDealCard } from '../../../types/deals';
 
 // Group deals near this customer, or one farm's (?farmer_id=). Yours come first.
@@ -68,6 +69,7 @@ export default function CustomerDealsScreen() {
               Join with your neighbors. If enough customers join before it closes, everyone gets the lower price. If not, nobody
               pays.
             </Text>
+            <LearnLink label="How group deals work" href="/(customer)/learn/deals" style={styles.learn} />
             <DealAlertsPrompt />
             {error ? <Text style={styles.error}>{error}</Text> : null}
           </>
@@ -106,7 +108,7 @@ export default function CustomerDealsScreen() {
                 </Text>
               </View>
             </View>
-            <DealProgressBar households={item.households} goal={item.goal} sharesClaimed={item.shares_claimed} capacity={item.capacity} />
+            <DealProgressBar households={item.households} goal={item.goal} capacity={item.capacity} />
             <Text style={styles.note}>
               {item.joined ? "You're in · " : ''}
               {dealLine(item)}
@@ -131,7 +133,8 @@ const styles = StyleSheet.create({
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontFamily: fonts.headline, fontSize: 17, color: colors.text },
   list: { paddingHorizontal: spacing.lg },
-  intro: { fontSize: 14, lineHeight: 20, color: colors.text, marginBottom: spacing.sm },
+  intro: { fontSize: 14, lineHeight: 20, color: colors.text, marginBottom: spacing.xs },
+  learn: { marginBottom: spacing.sm },
   error: { color: colors.danger, fontSize: 13, marginBottom: spacing.sm },
   loading: { marginTop: spacing.xl },
   empty: { fontSize: 14, color: colors.textMuted, textAlign: 'center', marginTop: spacing.lg },
