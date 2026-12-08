@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, KeyboardAvoidingView, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChangeCheck } from '../../lib/useChangeCheck';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -39,6 +40,19 @@ export default function FarmProfileScreen() {
   const [phone, setPhone] = useState(profile?.phone ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Save stays grey until something changes (2026-12-08).
+  const { changed } = useChangeCheck({
+    farmName,
+    bio,
+    farmTypes,
+    yearsInOperation,
+    addressStreet,
+    addressCity,
+    addressState,
+    addressZip,
+    ownerName,
+    phone,
+  });
 
   const handleSave = async () => {
     const userId = session?.user.id;
@@ -195,7 +209,12 @@ export default function FarmProfileScreen() {
             <Text style={styles.caption}>Email: {session?.user.email} — contact HarvestHub to change it.</Text>
           </View>
 
-          <Pressable style={styles.saveButton} onPress={handleSave} disabled={saving}>
+          <Pressable
+            style={[styles.saveButton, (saving || !changed) && styles.saveDisabled]}
+            onPress={handleSave}
+            disabled={saving || !changed}
+            accessibilityState={{ disabled: saving || !changed }}
+          >
             {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveText}>Save changes</Text>}
           </Pressable>
         </ScrollView>
@@ -227,5 +246,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: spacing.sm },
   muted: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
   saveButton: { backgroundColor: colors.primary, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center' },
+  saveDisabled: { opacity: 0.45 },
   saveText: { color: colors.white, fontWeight: '700', fontSize: 15 },
 });

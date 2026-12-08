@@ -210,7 +210,7 @@ export default function PodDetailScreen() {
                   Your Harvest Pass has ended, so you can&apos;t order to this pod.
                   {pod.my_leave_at ? ` You leave it on ${formatLongDate(pod.my_leave_at)} unless you join.` : ''}
                 </Text>
-                <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass')}>
+                <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
                   <Text style={styles.primaryButtonText}>Join Harvest Pass</Text>
                 </Pressable>
               </View>

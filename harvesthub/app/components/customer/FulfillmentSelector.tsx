@@ -174,7 +174,7 @@ export function FulfillmentSelector({
                 <Destination
                   key={pod.pod_id}
                   icon="groups"
-                  title={`${pod.pod_name} · $${pod.delivery_fee.toFixed(2)} to $${pod.total_fee.toFixed(2)}`}
+                  title={`${pod.pod_name} · $${pod.delivery_fee.toFixed(2)} to $${pod.most_fee.toFixed(2)}`}
                   line={`$${pod.total_fee.toFixed(2)} split among the members who order. ${pod.drop_address_line}`}
                   selected={selectedPod?.pod_id === pod.pod_id}
                   onPress={() => onSelectPod(pod.pod_id)}
@@ -193,7 +193,7 @@ export function FulfillmentSelector({
             </View>
           )}
           {!selectedPod && delivery.pod_needs_pass ? (
-            <Pressable style={styles.nudge} onPress={() => router.push('/(customer)/harvest-pass')}>
+            <Pressable style={styles.nudge} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
               <MaterialIcons name="groups" size={16} color={colors.primaryDark} />
               <Text style={styles.nudgeText}>Join Harvest Pass to order to your pod and split this fee.</Text>
               <MaterialIcons name="chevron-right" size={18} color={colors.primaryDark} />

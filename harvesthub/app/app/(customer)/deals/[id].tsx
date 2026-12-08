@@ -8,6 +8,8 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
+import { celebratePass } from '../../../components/customer/PassCelebration';
+import type { MembershipOverview } from '../../../types/membership';
 import { useCardSetupSheet } from '../../../lib/harvestPass';
 import { APP_SHARE_URL } from '../../../constants/legal';
 import { ALMOST_THERE, DealProgressBar } from '../../../components/customer/DealProgressBar';
@@ -191,8 +193,9 @@ export default function CustomerDealScreen() {
   const startFreeMonth = async () => {
     setBusy(true);
     try {
-      await apiClient.post('/membership/start-free');
+      const res = await apiClient.post<MembershipOverview>('/membership/start-free');
       load();
+      celebratePass(res.data);
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
     } finally {
@@ -440,7 +443,7 @@ export default function CustomerDealScreen() {
                 <Text style={styles.inFine}>No card needed for your free month.</Text>
               </>
             ) : (
-              <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass')}>
+              <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
                 <Text style={styles.primaryText}>Get Harvest Pass and join now</Text>
               </Pressable>
             )}
@@ -460,7 +463,7 @@ export default function CustomerDealScreen() {
               Harvest Pass members get the first 24 hours of every group deal, and this one filled before it opened to
               everyone. With Harvest Pass you&apos;d get first pick next time.
             </Text>
-            <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass')}>
+            <Pressable style={styles.primary} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
               <Text style={styles.primaryText}>See Harvest Pass</Text>
             </Pressable>
           </View>
@@ -527,7 +530,7 @@ export default function CustomerDealScreen() {
               {deal.pods.map((p) => (
                 <Chip
                   key={p.pod_id}
-                  label={`${p.pod_name} drop point · ${money(p.share_now)}${p.share_now < p.full_fee ? ' now' : ''}`}
+                  label={`${p.pod_name} drop point · ${money(p.share_now)}${p.share_now < p.most_fee ? ' now' : ''}`}
                   selected={method === 'pod' && podId === p.pod_id}
                   onPress={() => {
                     setMethod('pod');
@@ -551,7 +554,7 @@ export default function CustomerDealScreen() {
                 {chosenPod ? (
                   <Text style={styles.caption}>
                     The fee is split evenly among your pod members in this deal who choose the drop point, so it falls as neighbors join.
-                    You&apos;ll never pay more than {money(chosenPod.full_fee)} for delivery.
+                    You&apos;ll never pay more than {money(chosenPod.most_fee)} for delivery.
                   </Text>
                 ) : null}
                 <View style={[styles.chips, styles.chipsSpaced]}>

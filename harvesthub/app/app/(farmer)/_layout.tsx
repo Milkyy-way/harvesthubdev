@@ -14,6 +14,7 @@ export default function FarmerLayout() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="application" />
       <Stack.Screen name="product/[id]" />
+      <Stack.Screen name="my-products" />
       <Stack.Screen name="deals/index" />
       <Stack.Screen name="deals/new" />
       <Stack.Screen name="deals/[id]" />

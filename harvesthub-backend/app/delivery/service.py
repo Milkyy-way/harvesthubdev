@@ -74,6 +74,8 @@ DEFAULT_FEE = 5.00
 DEFAULT_RADIUS_MILES = 10.0
 DEFAULT_CUTOFF_HOURS = 24
 DEFAULT_POD_FEE = 5.00
+# A pod stop can cost up to this times the regular delivery fee (owner, 2026-12-08).
+POD_FEE_MAX_RATIO = 1.5
 
 
 def _now() -> datetime:
@@ -164,10 +166,12 @@ def update_settings(
     if offers_pod_delivery:
         if not offers_delivery:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Turn on delivery to deliver to pods.")
-        if pod_delivery_fee > delivery_fee:
+        # Up to 1.5x the regular fee for the bigger stop (owner, 2026-12-08); no
+        # one household ever pays more than the regular fee (pod_most).
+        if round(pod_delivery_fee, 2) > round(delivery_fee * POD_FEE_MAX_RATIO, 2):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="The pod delivery fee can't be more than your regular delivery fee.",
+                detail=f"The pod delivery fee can be up to ${delivery_fee * POD_FEE_MAX_RATIO:.2f}: 1.5 times your regular delivery fee.",
             )
 
     s = db.get(FarmDeliverySettings, farmer_id)
@@ -234,11 +238,21 @@ def _reaches(farmer: FarmerProfile | None, s: FarmDeliverySettings | None, latit
     return miles <= float(s.radius_miles)
 
 
-def pod_share(fee, households: int) -> float:
+def pod_share(fee, households: int, cap=None) -> float:
     """One household's even share of a pod fee, fixed when they check out.
-    Rounded up to the cent, so the shares always cover the whole fee."""
+    Rounded up to the cent, so the shares always cover the whole fee, but
+    never above `cap`: the most that household was shown (pod_most)."""
     cents = round(float(fee) * 100)
-    return -(-cents // max(households, 1)) / 100
+    share = -(-cents // max(households, 1)) / 100
+    return share if cap is None else min(share, round(float(cap), 2))
+
+
+def pod_most(s: FarmDeliverySettings) -> float:
+    """The most one household pays toward a pod stop: the whole pod fee when
+    they're the only one ordering, but never more than the farm's regular
+    delivery fee (owner, 2026-12-08). A pod fee above the regular fee only
+    pays the farm in full when enough members order."""
+    return min(_money(s.pod_delivery_fee), _money(s.delivery_fee))
 
 
 def pod_household_count(db: Session, pod_id) -> int:
@@ -248,9 +262,11 @@ def pod_household_count(db: Session, pod_id) -> int:
 
 
 def _share_terms(s: FarmDeliverySettings, households: int) -> dict:
-    share = pod_share(s.pod_delivery_fee, households)
+    most = pod_most(s)
+    share = pod_share(s.pod_delivery_fee, households, most)
     return {
         "pod_delivery_fee": _money(s.pod_delivery_fee),
+        "most": most,
         "share": share,
         "savings": max(round(_money(s.delivery_fee) - share, 2), 0.0),
     }
@@ -378,6 +394,7 @@ def _pod_options(db: Session, customer_id, farmer: FarmerProfile | None, s: Farm
                     "drop_address_line": _address_line(pod.address_street, pod.address_city, pod.address_state, pod.address_zip),
                     "delivery_fee": terms["share"],
                     "total_fee": terms["pod_delivery_fee"],
+                    "most_fee": terms["most"],
                     "households": households,
                     "savings": terms["savings"],
                     "slots": [
@@ -481,8 +498,9 @@ def _check_pod_slot(db: Session, farmer: FarmerProfile | None, s: FarmDeliverySe
     if not _reaches(farmer, s, pod.latitude, pod.longitude):
         return {"error": "This farm doesn't deliver to your pod's drop point."}
     terms = _share_terms(s, pod_household_count(db, pod.id))
-    # The most it can come to; it's divided at the cutoff (app/pods/charging.py).
-    fee = terms["pod_delivery_fee"]
+    # The most it can come to; the whole pod fee is divided at the cutoff
+    # (app/pods/charging.py), and no share goes above this.
+    fee = terms["most"]
     if not starts_at:
         return {"error": "Choose a delivery time.", "delivery_fee": fee}
     try:
@@ -501,7 +519,7 @@ def _check_pod_slot(db: Session, farmer: FarmerProfile | None, s: FarmDeliverySe
                 "pod_name": pod.name,
                 "pod_drop_version": pod.drop_version,
                 "pod_savings": terms["savings"],
-                "pod_full_fee": fee,
+                "pod_full_fee": terms["pod_delivery_fee"],
                 "pod_fee_low": terms["share"],
                 "charge_at": (a - timedelta(hours=s.cutoff_hours)).isoformat(),
             }
@@ -1032,7 +1050,8 @@ def _pod_charge(db: Session, store_order: StoreOrder) -> dict | None:
         "charge_at": (store_order.delivery_window_starts_at - timedelta(hours=s.cutoff_hours if s else 0)).isoformat(),
         "households_ordered": placed,
         "households_total": pod_household_count(db, store_order.pod_id) if store_order.pod_id else placed,
-        "share_now": pod_share(store_order.pod_full_fee, max(placed, 1)),
+        # Before the cutoff, delivery_fee is the most they were shown.
+        "share_now": pod_share(store_order.pod_full_fee, max(placed, 1), store_order.delivery_fee),
         "full_fee": _money(store_order.pod_full_fee),
         "failure_reason": payment.failure_reason if payment else None,
     }

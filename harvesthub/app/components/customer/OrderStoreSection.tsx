@@ -415,7 +415,8 @@ export function OrderStoreSection({
           <View style={styles.commentActions}>
             {comment.trim() ? (
               <Pressable
-                style={styles.commentButton}
+                // Editing: grey until the words change (2026-12-08).
+                style={[styles.commentButton, editingComment && comment.trim() === savedComment && styles.commentButtonOff]}
                 onPress={async () => {
                   // Only once it's saved: if it fails, the box stays with the text in it.
                   if (await onRate(storeOrder.my_rating!, comment.trim())) {
@@ -423,7 +424,7 @@ export function OrderStoreSection({
                     setEditingComment(false);
                   }
                 }}
-                disabled={ratingBusy}
+                disabled={ratingBusy || (editingComment && comment.trim() === savedComment)}
               >
                 <Text style={styles.commentButtonText}>{editingComment ? 'Save comment' : 'Send comment'}</Text>
               </Pressable>
@@ -541,6 +542,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
   },
+  commentButtonOff: { opacity: 0.45 },
   commentButtonText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   commentActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: -spacing.sm },
   savedComment: { fontSize: 13.5, lineHeight: 20, color: colors.text, marginTop: 4 },

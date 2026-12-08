@@ -126,7 +126,7 @@ export default function FarmerHome() {
         openProduct(params.id);
         break;
       case 'products':
-        router.push('/(farmer)/(tabs)/products');
+        router.push('/(farmer)/my-products' as Href);
         break;
       case 'orders':
         if (params.view) requestFarmerOrdersView(params.view as FarmerOrderView);
@@ -232,7 +232,7 @@ export default function FarmerHome() {
               title="Your stock"
               caption="Lowest first. We'll tell you when something runs low or sells out. Tap one to change how many you have."
               actionLabel="All products"
-              onAction={() => router.push('/(farmer)/(tabs)/products')}
+              onAction={() => router.push('/(farmer)/my-products' as Href)}
             >
               <StockRail items={home.stock} onOpen={(item) => openProduct(item.id)} onAdd={() => openProduct('new')} />
             </Section>

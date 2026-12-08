@@ -181,7 +181,8 @@ def _cannot_deliver(commit: GroupCommit, pod: Pod | None, farmer, settings, cust
 
 def _pod_shares(going: list[GroupCommit]) -> dict:
     """commit id -> this household's share of the pod fee: even across those going
-    to the same drop point in the same window, and never above what anyone saw."""
+    to the same drop point in the same window, and never above what anyone saw
+    (commit.delivery_fee: the most they were shown, pod_most)."""
     groups: dict = {}
     for commit in going:
         if commit.pod_full_fee is not None:
@@ -189,7 +190,7 @@ def _pod_shares(going: list[GroupCommit]) -> dict:
     shares = {}
     for members in groups.values():
         share = delivery_service.pod_share(min(float(c.pod_full_fee) for c in members), len(members))
-        shares.update({c.id: share for c in members})
+        shares.update({c.id: min(share, float(c.delivery_fee)) for c in members})
     return shares
 
 

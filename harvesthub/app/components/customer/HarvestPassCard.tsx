@@ -5,6 +5,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
+import { celebratePass } from './PassCelebration';
 import { formatMoney } from '../../lib/format';
 import type { MembershipOverview } from '../../types/membership';
 
@@ -58,7 +59,9 @@ export function HarvestPassCard({ overview, onChanged }: Props) {
   const startFree = async () => {
     setStarting(true);
     try {
-      onChanged((await apiClient.post<MembershipOverview>('/membership/start-free')).data);
+      const res = await apiClient.post<MembershipOverview>('/membership/start-free');
+      onChanged(res.data);
+      celebratePass(res.data);
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
     } finally {

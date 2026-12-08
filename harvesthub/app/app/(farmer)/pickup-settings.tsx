@@ -3,6 +3,7 @@ import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChangeCheck } from '../../lib/useChangeCheck';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { apiClient } from '../../lib/apiClient';
@@ -34,6 +35,8 @@ export default function PickupSettingsScreen() {
   const [hours, setHours] = useState<WeeklyHours[] | null>(null);
   const [prep, setPrep] = useState(2);
   const [saving, setSaving] = useState(false);
+  // Save stays grey until something changes (2026-12-08).
+  const { changed, saved } = useChangeCheck(hours ? { hours, prep } : null, hours !== null);
 
   useFocusEffect(
     useCallback(() => {
@@ -53,6 +56,7 @@ export default function PickupSettingsScreen() {
     try {
       const res = await apiClient.put<PickupSettings>('/farmers/me/pickup/settings', { hours, prep_hours: prep });
       setHours(res.data.hours);
+      saved();
       Alert.alert(
         'Saved',
         res.data.summary
@@ -131,7 +135,12 @@ export default function PickupSettingsScreen() {
           </Text>
         </View>
 
-        <Pressable style={[styles.save, saving && styles.disabled]} onPress={confirmSave} disabled={saving}>
+        <Pressable
+          style={[styles.save, (saving || !changed) && styles.disabled]}
+          onPress={confirmSave}
+          disabled={saving || !changed}
+          accessibilityState={{ disabled: saving || !changed }}
+        >
           {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveText}>Save</Text>}
         </Pressable>
       </ScrollView>

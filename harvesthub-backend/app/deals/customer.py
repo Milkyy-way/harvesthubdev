@@ -156,13 +156,15 @@ def _pod_choices(db: Session, deal: GroupDeal, customer: CustomerProfile) -> tup
                 slots.append({"starts_at": a.isoformat(), "ends_at": b.isoformat(), "label": delivery_service.window_label(a, b)})
         if slots:
             full_fee = round(float(s.pod_delivery_fee), 2)
+            most = delivery_service.pod_most(s)
             choices.append(
                 {
                     "pod_id": str(pod.id),
                     "pod_name": pod.name,
                     "drop_address_line": delivery_service.pod_address_line(pod),
                     "full_fee": full_fee,
-                    "share_now": delivery_service.pod_share(full_fee, _others_to_pod(db, deal.id, pod.id, customer.id) + 1),
+                    "most_fee": most,
+                    "share_now": delivery_service.pod_share(full_fee, _others_to_pod(db, deal.id, pod.id, customer.id) + 1, most),
                     "slots": sorted(slots, key=lambda slot: slot["starts_at"]),
                 }
             )
@@ -380,7 +382,9 @@ def _commit_out(db: Session, deal: GroupDeal, commit: GroupCommit, now: datetime
         "delivery_fee": float(commit.delivery_fee),
         "pod_name": pod.name if pod else None,
         "pod_share_now": (
-            delivery_service.pod_share(commit.pod_full_fee, _others_to_pod(db, deal.id, commit.pod_id, commit.customer_id) + 1)
+            delivery_service.pod_share(
+                commit.pod_full_fee, _others_to_pod(db, deal.id, commit.pod_id, commit.customer_id) + 1, commit.delivery_fee
+            )
             if pod and commit.pod_full_fee is not None and commit.status == ACTIVE
             else None
         ),
@@ -476,7 +480,7 @@ def quote(db: Session, customer: CustomerProfile, deal_id: str, payload: DealQuo
     share_now = None
     if payload.fulfillment_method == "delivery" and payload.pod_id:
         choice = _pod_choice(db, deal, customer, payload.pod_id)
-        fee, share_now = choice["full_fee"], choice["share_now"]
+        fee, share_now = choice["most_fee"], choice["share_now"]
     elif payload.fulfillment_method == "delivery":
         choice = _delivery_choice(db, deal, customer)
         if not choice["available"]:
@@ -510,7 +514,8 @@ def _chosen_window(db: Session, deal: GroupDeal, customer: CustomerProfile, payl
         return None, None, 0.0, None, None
     if payload.pod_id:
         choice = _pod_choice(db, deal, customer, payload.pod_id)
-        fee, pod_id, pod_fee = choice["full_fee"], uuid.UUID(choice["pod_id"]), choice["full_fee"]
+        # delivery_fee holds the most they can pay; pod_full_fee the whole fee to split.
+        fee, pod_id, pod_fee = choice["most_fee"], uuid.UUID(choice["pod_id"]), choice["full_fee"]
     else:
         choice = _delivery_choice(db, deal, customer)
         if not choice["available"]:

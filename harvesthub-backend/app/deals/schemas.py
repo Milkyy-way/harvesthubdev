@@ -220,7 +220,8 @@ class DealPodChoiceOut(BaseModel):
     pod_id: str
     pod_name: str
     drop_address_line: str
-    full_fee: float
+    full_fee: float  # the farm's fee for the whole stop, split among those going
+    most_fee: float  # the most one household pays: never above the regular delivery fee
     share_now: float
     slots: list[DealSlotOut]
 

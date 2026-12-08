@@ -157,7 +157,8 @@ export type DealPodChoice = {
   pod_id: string;
   pod_name: string;
   drop_address_line: string;
-  full_fee: number;
+  full_fee: number; // the farm's fee for the whole stop, split among those going
+  most_fee: number; // the most one household pays: never above the farm's regular delivery fee
   share_now: number;
   slots: DealSlot[];
 };

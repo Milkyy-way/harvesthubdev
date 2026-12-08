@@ -84,7 +84,8 @@ export interface PodDeliveryOption {
   pod_name: string;
   drop_address_line: string;
   delivery_fee: number; // the least they'd pay: every household orders
-  total_fee: number; // the farm's fee for the whole stop: the most they'd pay
+  total_fee: number; // the farm's fee for the whole stop, split among the members who order
+  most_fee: number; // the most one household pays: never above the farm's regular delivery fee
   households: number; // how many are in the pod
   savings: number; // the most they'd save against this farm's home delivery fee
   slots: DeliverySlot[]; // this farm's windows on the pod's day

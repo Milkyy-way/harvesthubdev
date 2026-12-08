@@ -12,6 +12,11 @@ appId: com.harvesthubmarket.app
 
 # A product with a photo.
 - tapOn: "Products"
+# The tab is two big buttons since 2026-12-08: Add Product opens the list.
+- tapOn: "Add Product"
+- extendedWaitUntil:
+    visible: "Your products"
+    timeout: 15000
 - tapOn: "Add product"
 - tapOn: "Add a photo"
 # Take a photo, or choose one (item 15).

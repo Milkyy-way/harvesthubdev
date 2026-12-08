@@ -6,16 +6,21 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
+import { celebratePass } from './PassCelebration';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatLongDate } from '../../lib/harvestPass';
+import { markShownNow, shownWithin } from '../../lib/firstRun';
 import type { MembershipOverview } from '../../types/membership';
 
-// Once per session: when the app has been fully closed and reopened, or after
-// signing in. In memory on purpose, so a new session means it shows again.
+// At most once a day (the owner, 2026-12-06: showing it on every app start
+// was too much). Checked once per session, in memory, then against the time
+// it was last shown on this phone.
 let shownForUser: string | null = null;
+const ONCE_A_DAY_MS = 24 * 3600 * 1000;
 
 // What Harvest Pass gives this customer, and where they stand: decided with
-// the user 2026-10-31 to show on every new session, dismissible with one tap.
+// the user 2026-10-31 to show on every new session, dismissible with one tap;
+// since 2026-12-06 no more than once every 24 hours.
 export function HarvestPassWelcome({
   overview,
   onChanged,
@@ -40,7 +45,11 @@ export function HarvestPassWelcome({
     // "every session" decision): only when there's something to offer. A
     // member already has the Pass, and Home and Savings show its status.
     if (overview.is_member) return;
-    setVisible(true);
+    shownWithin('pass_welcome', userId, ONCE_A_DAY_MS).then((recently) => {
+      if (recently) return;
+      markShownNow('pass_welcome', userId);
+      setVisible(true);
+    });
   }, [overview, userId, hold]);
 
   if (!overview) return null;
@@ -62,6 +71,8 @@ export function HarvestPassWelcome({
       const res = await apiClient.post<MembershipOverview>('/membership/start-free');
       onChanged(res.data);
       setVisible(false);
+      // After this sheet has closed: iOS shows one sheet at a time.
+      celebratePass(res.data, undefined, 450);
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
     } finally {

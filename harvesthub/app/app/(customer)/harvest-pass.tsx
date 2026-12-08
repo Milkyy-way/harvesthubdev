@@ -9,13 +9,14 @@ import {
   RefreshControl,
   StyleSheet,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { apiClient } from '../../lib/apiClient';
 import { apiErrorMessage } from '../../lib/apiError';
+import { celebratePass } from '../../components/customer/PassCelebration';
 import {
   HARVEST_PASS_NAME,
   billingLine,
@@ -42,6 +43,16 @@ import type {
 export default function HarvestPassScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Opened from a pod, a deal, an invite link, the cart or checkout
+  // (?then=back): once the Pass is on, go back there (2026-12-08). Opened on
+  // its own (Account, Home, Savings): stay here.
+  const { then } = useLocalSearchParams<{ then?: string }>();
+  const joined = (next: MembershipOverview) => {
+    setOverview(next);
+    celebratePass(next, () => {
+      if (then === 'back' && router.canGoBack()) router.back();
+    });
+  };
 
   const [overview, setOverview] = useState<MembershipOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -103,7 +114,7 @@ export default function HarvestPassScreen() {
         ) : overview.membership ? (
           <MemberView overview={overview} membership={overview.membership} onChange={setOverview} />
         ) : (
-          <JoinView overview={overview} onJoined={setOverview} />
+          <JoinView overview={overview} onJoined={joined} />
         )}
       </ScrollView>
     </View>
@@ -153,13 +164,8 @@ function JoinView({
       if (!saved) return;
 
       const res = await apiClient.post<MembershipOverview>('/membership/subscribe', { plan, setup_intent_id });
+      // The celebration says what they get and when it renews (2026-12-08).
       onJoined(res.data);
-      Alert.alert(
-        free_until ? "You're all set" : `Welcome to ${HARVEST_PASS_NAME}!`,
-        free_until
-          ? `Your plan starts ${formatLongDate(free_until)} — nothing is charged until then. Your free month carries on as usual.`
-          : `You're a member. No service fee on orders of ${minSubtotal} or more.`
-      );
     } catch (err) {
       console.warn('Could not join Harvest Pass:', err);
       Alert.alert("Couldn't start Harvest Pass", apiErrorMessage(err, 'Please try again.'));

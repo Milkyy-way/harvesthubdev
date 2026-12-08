@@ -119,7 +119,7 @@ export default function CheckoutScreen() {
   );
   const openHarvestPass = () => {
     repriceOnFocus.current = true;
-    router.push('/(customer)/harvest-pass');
+    router.push('/(customer)/harvest-pass?then=back');
   };
 
   const choosePaymentMethod = (method: OrderPaymentMethod) => {

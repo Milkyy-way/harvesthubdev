@@ -67,7 +67,7 @@ export function PassNote({ message, onPress, style }: { message: PassMessage; on
 export function CartPassNote({ cart, pass }: { cart: CartSummary; pass: MembershipOverview | null }) {
   const router = useRouter();
   if (!pass) return null;
-  return <PassNote message={cartPassMessage(cart, pass)!} onPress={() => router.push('/(customer)/harvest-pass')} />;
+  return <PassNote message={cartPassMessage(cart, pass)!} onPress={() => router.push('/(customer)/harvest-pass?then=back')} />;
 }
 
 const styles = StyleSheet.create({

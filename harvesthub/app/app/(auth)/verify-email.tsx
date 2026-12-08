@@ -109,6 +109,7 @@ export default function VerifyEmail() {
           placeholder="Code from the email"
           placeholderTextColor={colors.textMuted}
           keyboardType="number-pad"
+          returnKeyType="done"
           maxLength={10}
           textContentType="oneTimeCode"
           autoComplete="one-time-code"

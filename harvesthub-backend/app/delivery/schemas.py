@@ -118,7 +118,8 @@ class PodDeliveryOptionOut(BaseModel):
     pod_name: str
     drop_address_line: str
     delivery_fee: float  # the least they'd pay: every household orders
-    total_fee: float  # the farm's fee for the whole stop: the most they'd pay
+    total_fee: float  # the farm's fee for the whole stop, split among those who order
+    most_fee: float  # the most one household pays: never above the regular delivery fee
     households: int  # how many are in the pod
     savings: float  # the most they'd save against this farm's home delivery fee
     slots: list[DeliverySlotOut]  # this farm's windows on the pod's day

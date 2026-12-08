@@ -7,6 +7,8 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
+import { celebratePass } from '../../../components/customer/PassCelebration';
+import type { MembershipOverview } from '../../../types/membership';
 import { Section } from '../../../components/Section';
 import type { InvitePreview, Pod } from '../../../types/pods';
 
@@ -42,8 +44,9 @@ export default function PodInviteScreen() {
   const startFree = async () => {
     setBusy(true);
     try {
-      await apiClient.post('/membership/start-free');
+      const res = await apiClient.post<MembershipOverview>('/membership/start-free');
       await load();
+      celebratePass(res.data);
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
     } finally {
@@ -161,7 +164,7 @@ export default function PodInviteScreen() {
                     {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryButtonText}>Start free month</Text>}
                   </Pressable>
                 ) : (
-                  <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass')}>
+                  <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
                     <Text style={styles.primaryButtonText}>See Harvest Pass</Text>
                   </Pressable>
                 )}

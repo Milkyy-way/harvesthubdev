@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChangeCheck } from '../../../lib/useChangeCheck';
 import { Image } from 'expo-image';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -77,6 +78,10 @@ export default function ProductEditor() {
 
   const isNew = id === 'new';
   const approved = profile?.status === 'active';
+  // Editing: Save stays grey until something changes (2026-12-08). A new
+  // product has nothing to compare with.
+  const { changed } = useChangeCheck({ form, photo: photo?.uri ?? null }, !isNew && !loading);
+  const canSave = !saving && (isNew || changed);
 
   useEffect(() => {
     apiClient.get<Category[]>('/categories').then(
@@ -357,7 +362,12 @@ export default function ProductEditor() {
             />
           </View>
 
-          <Pressable style={styles.saveButton} onPress={handleSave} disabled={saving}>
+          <Pressable
+            style={[styles.saveButton, !canSave && styles.saveDisabled]}
+            onPress={handleSave}
+            disabled={!canSave}
+            accessibilityState={{ disabled: !canSave }}
+          >
             {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveText}>{isNew ? 'Add product' : 'Save changes'}</Text>}
           </Pressable>
         </ScrollView>
@@ -428,5 +438,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: spacing.sm,
   },
+  saveDisabled: { opacity: 0.45 },
   saveText: { color: colors.white, fontWeight: '700', fontSize: 15 },
 });

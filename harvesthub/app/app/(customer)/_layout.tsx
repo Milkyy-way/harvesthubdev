@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { CheckoutDraftProvider } from '../../contexts/CheckoutDraftContext';
+import { PassCelebrationHost } from '../../components/customer/PassCelebration';
 
 export default function CustomerLayout() {
   return (
@@ -27,6 +28,8 @@ export default function CustomerLayout() {
         <Stack.Screen name="invite/[code]" />
         <Stack.Screen name="learn/[topic]" />
       </Stack>
+      {/* "Congratulations, you're a member" when Harvest Pass turns on (2026-12-08). */}
+      <PassCelebrationHost />
     </CheckoutDraftProvider>
   );
 }

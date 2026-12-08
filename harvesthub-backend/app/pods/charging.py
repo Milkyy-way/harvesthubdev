@@ -168,7 +168,8 @@ def _close_group(db: Session, payment_ids: list) -> None:
     share = delivery_service.pod_share(fee, len(households))
     paying: set = set()
     for payment, so, order in rows:
-        this_fee = 0.0 if order.customer_id in paying else share
+        # so.delivery_fee is still the most they were shown (pod_most).
+        this_fee = 0.0 if order.customer_id in paying else min(share, float(so.delivery_fee))
         paying.add(order.customer_id)
         so.total = round(float(so.total) - float(so.delivery_fee) + this_fee, 2)
         so.delivery_fee = this_fee
@@ -343,7 +344,8 @@ def _send_reminders(db: Session, now: datetime) -> int:
             continue
         pod = db.get(Pod, so.pod_id)
         ordered = {order.customer_id for _, _, order in members}
-        share = delivery_service.pod_share(float(so.pod_full_fee), len(ordered))
+        most = min(float(m.delivery_fee) for _, m, _ in members)
+        share = delivery_service.pod_share(float(so.pod_full_fee), len(ordered), most)
         everyone = db.query(PodMember.customer_id).filter(PodMember.pod_id == so.pod_id, PodMember.status == "active").all()
         for (customer_id,) in everyone:
             notices.append(

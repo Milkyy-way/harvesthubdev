@@ -32,6 +32,30 @@ export async function markSeen(name: string, userId: string | null | undefined):
   }
 }
 
+// Help that comes back now and then (2026-12-06), like the Harvest Pass
+// popup: when it was last shown on this phone, per account.
+const lastKeyOf = (name: string, userId: string) => `hh_last_${name}_${userId}`.replace(/[^A-Za-z0-9._-]/g, '_');
+
+/** Shown on this phone, to this account, within the last `withinMs`? */
+export async function shownWithin(name: string, userId: string | null | undefined, withinMs: number): Promise<boolean> {
+  if (!userId) return true; // nobody signed in: nothing to show
+  try {
+    const at = Number(await SecureStore.getItemAsync(lastKeyOf(name, userId)));
+    return at > 0 && Date.now() - at < withinMs;
+  } catch {
+    return false;
+  }
+}
+
+export async function markShownNow(name: string, userId: string | null | undefined): Promise<void> {
+  if (!userId) return;
+  try {
+    await SecureStore.setItemAsync(lastKeyOf(name, userId), String(Date.now()));
+  } catch {
+    // Not stored: it may show again sooner.
+  }
+}
+
 export async function forget(name: string, userId: string | null | undefined): Promise<void> {
   if (!userId) return;
   const key = keyOf(name, userId);

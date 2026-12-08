@@ -29,7 +29,7 @@ export function OrderPassNote({ order, pass }: { order: Order; pass: MembershipO
   return (
     <Pressable
       style={({ pressed }) => [styles.note, message.upsell && styles.upsell, pressed && styles.pressed]}
-      onPress={message.upsell ? () => router.push('/(customer)/harvest-pass') : undefined}
+      onPress={message.upsell ? () => router.push('/(customer)/harvest-pass?then=back') : undefined}
       disabled={!message.upsell}
       accessibilityRole={message.upsell ? 'button' : undefined}
     >

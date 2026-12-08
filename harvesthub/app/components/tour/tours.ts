@@ -58,7 +58,7 @@ export function farmerTour(withChecklist: boolean): TourStep[] {
     {
       target: 'tab:products',
       title: 'Products',
-      body: 'Add what you grow, with a photo, a price and how many you have. Customers nearby can order it right away.',
+      body: 'Add what you grow, with a photo, a price and how many you have, or start a group deal. Customers nearby can order right away.',
     },
     {
       target: 'tab:orders',

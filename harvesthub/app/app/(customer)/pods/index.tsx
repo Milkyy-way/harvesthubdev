@@ -8,6 +8,7 @@ import { colors, spacing, radius, fonts } from '../../../constants/theme';
 import { LearnLink } from '../../../components/learn/LearnLink';
 import { apiClient } from '../../../lib/apiClient';
 import { apiErrorMessage } from '../../../lib/apiError';
+import { celebratePass } from '../../../components/customer/PassCelebration';
 import { Section } from '../../../components/Section';
 import { TextField } from '../../../components/TextField';
 import { POD_STATUS_LABELS, type PodSummary } from '../../../types/pods';
@@ -45,7 +46,9 @@ export default function PodsScreen() {
   const startFree = async () => {
     setStartingFree(true);
     try {
-      setPass((await apiClient.post<MembershipOverview>('/membership/start-free')).data);
+      const res = await apiClient.post<MembershipOverview>('/membership/start-free');
+      setPass(res.data);
+      celebratePass(res.data);
     } catch (err) {
       Alert.alert("Couldn't start your free month", apiErrorMessage(err, 'Please try again.'));
     } finally {
@@ -160,7 +163,7 @@ export default function PodsScreen() {
                 <Text style={styles.lockedFine}>No card needed to start your free month.</Text>
               </>
             ) : (
-              <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass')}>
+              <Pressable style={styles.primaryButton} onPress={() => router.push('/(customer)/harvest-pass?then=back')}>
                 <Text style={styles.primaryButtonText}>Join Harvest Pass</Text>
               </Pressable>
             )}

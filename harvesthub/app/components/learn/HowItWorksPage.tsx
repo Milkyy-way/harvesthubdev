@@ -73,7 +73,7 @@ const PAGES: Record<LearnAudience, Record<LearnTopic, Page>> = {
         },
         {
           title: 'Share the delivery',
-          body: 'The farm makes one delivery to the drop point, and its fee is split evenly between the members who ordered.',
+          body: 'The farm makes one delivery to the drop point, and its fee is split evenly between the members who ordered. You never pay more than the farm’s regular delivery fee.',
         },
       ],
       note: 'Pods are part of Harvest Pass.',
@@ -128,7 +128,7 @@ const PAGES: Record<LearnAudience, Record<LearnTopic, Page>> = {
         },
         {
           title: 'The fee is shared',
-          body: 'Your drop-point fee is split evenly between the members who ordered.',
+          body: 'Your drop-point fee can be up to 1.5 times your regular delivery fee. It’s split evenly between the members who ordered, and no member pays more than your regular delivery fee.',
         },
       ],
       action: { label: 'Delivery settings', href: '/(farmer)/delivery-settings' as Href },

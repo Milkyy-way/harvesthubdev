@@ -3,6 +3,7 @@ import { View, Text, ScrollView, Pressable, Switch, ActivityIndicator, Alert, St
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChangeCheck } from '../../lib/useChangeCheck';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
 import { LearnLink } from '../../components/learn/LearnLink';
@@ -13,6 +14,9 @@ import { WeeklyHoursEditor, hoursRange } from '../../components/farmer/WeeklyHou
 import type { DeliverySettings } from '../../types/delivery';
 
 const CUTOFFS = [12, 24, 48];
+// A pod stop can cost up to this times the regular delivery fee; no member pays
+// more than the regular fee (owner, 2026-12-08; POD_FEE_MAX_RATIO in the backend).
+const POD_FEE_MAX_RATIO = 1.5;
 
 // Set once, like shop hours (2026-12-02): it used to be one window at a time.
 const PRESETS = [
@@ -32,6 +36,21 @@ export default function DeliverySettingsScreen() {
   const [radiusText, setRadiusText] = useState('');
   const [podFee, setPodFee] = useState('');
   const [saving, setSaving] = useState(false);
+  // Save stays grey until something changes (2026-12-08).
+  const { changed, saved } = useChangeCheck(
+    settings
+      ? {
+          on: settings.offers_delivery,
+          cutoff: settings.cutoff_hours,
+          windows: settings.windows,
+          pods: settings.offers_delivery && settings.offers_pod_delivery,
+          fee: Number(fee),
+          radius: Number(radiusText),
+          podFee: Number(podFee),
+        }
+      : null,
+    settings !== null
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -73,6 +92,14 @@ export default function DeliverySettingsScreen() {
       Alert.alert('Check the pod delivery fee', 'Enter an amount from $0 to $50.');
       return;
     }
+    const podOn = settings.offers_delivery && settings.offers_pod_delivery;
+    if (podOn && Math.round(podFeeValue * 100) > Math.round(feeValue * POD_FEE_MAX_RATIO * 100)) {
+      Alert.alert(
+        'Check the pod delivery fee',
+        `It can be up to $${(feeValue * POD_FEE_MAX_RATIO).toFixed(2)}: 1.5 times your regular delivery fee.`,
+      );
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiClient.put<DeliverySettings>('/farmers/me/delivery/settings', {
@@ -85,6 +112,7 @@ export default function DeliverySettingsScreen() {
         pod_delivery_fee: podFeeValue,
       });
       setSettings(res.data);
+      saved();
       Alert.alert('Saved', res.data.offers_delivery ? 'Customers nearby can now choose delivery.' : 'Delivery is off.');
     } catch (err) {
       Alert.alert("Couldn't save", apiErrorMessage(err, 'Please try again.'));
@@ -167,8 +195,11 @@ export default function DeliverySettingsScreen() {
             <Text style={styles.fieldLabel}>Fee for a pod&apos;s drop point ($)</Text>
             <TextField value={podFee} onChangeText={setPodFee} keyboardType="decimal-pad" placeholder="5.00" />
             <Text style={styles.caption}>
-              Split evenly among the members who order, and you keep all of it. They&apos;re charged when your orders close, and
-              their orders reach you then. It can&apos;t be more than your regular delivery fee.
+              It can be up to 1.5 times your regular delivery fee
+              {Number(fee) > 0 ? ` (up to $${(Number(fee) * POD_FEE_MAX_RATIO).toFixed(2)} now)` : ''}, since one stop serves several
+              homes. It&apos;s split evenly among the members who order, and you keep all of it. No member pays more than your regular
+              delivery fee, so a pod fee above it is paid in full only when enough members order. They&apos;re charged when your
+              orders close, and their orders reach you then.
             </Text>
           </>
         ) : null}
@@ -199,7 +230,12 @@ export default function DeliverySettingsScreen() {
           the door and take a photo — they&apos;ll see it in the app.
         </Text>
 
-        <Pressable style={[styles.saveButton, saving && styles.disabled]} onPress={save} disabled={saving}>
+        <Pressable
+          style={[styles.saveButton, (saving || !changed) && styles.disabled]}
+          onPress={save}
+          disabled={saving || !changed}
+          accessibilityState={{ disabled: saving || !changed }}
+        >
           {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.saveText}>Save</Text>}
         </Pressable>
       </ScrollView>

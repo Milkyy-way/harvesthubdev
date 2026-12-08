@@ -552,7 +552,7 @@ def _next_orders(db: Session, pod: Pod, members: int) -> dict | None:
         "ordered": len(ordered),
         "total": members,
         "closes_at": closes_at.isoformat(),
-        "share_now": delivery_service.pod_share(first.pod_full_fee, len(ordered)),
+        "share_now": delivery_service.pod_share(first.pod_full_fee, len(ordered), first.delivery_fee),
     }
 
 

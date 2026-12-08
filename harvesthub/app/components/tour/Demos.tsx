@@ -16,7 +16,7 @@ const NEIGHBORS = 3;
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
-function useReduceMotion(): boolean {
+export function useReduceMotion(): boolean {
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
     let alive = true;

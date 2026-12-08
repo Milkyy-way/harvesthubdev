@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChangeCheck } from '../../lib/useChangeCheck';
 import { z } from 'zod';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius, fonts } from '../../constants/theme';
@@ -40,6 +41,18 @@ export default function EditProfileScreen() {
   const [produceInterests, setProduceInterests] = useState<ProduceInterest[]>(customerProfile?.produce_interests ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  // Save stays grey until something changes (2026-12-08).
+  const { changed } = useChangeCheck({
+    fullName,
+    phone,
+    addressStreet,
+    addressCity,
+    addressState,
+    addressZip,
+    addressUnit,
+    dietaryPreferences,
+    produceInterests,
+  });
 
   const handleSave = async () => {
     const result = editProfileSchema.safeParse({ fullName, phone, addressStreet, addressCity, addressState, addressZip, addressUnit });
@@ -149,7 +162,12 @@ export default function EditProfileScreen() {
         <Text style={styles.sectionTitle}>Produce Interests</Text>
         <TagSelector options={PRODUCE_INTEREST_OPTIONS} value={produceInterests} onChange={setProduceInterests} />
 
-        <Pressable style={[styles.saveButton, saving && styles.saveButtonDisabled]} onPress={handleSave} disabled={saving}>
+        <Pressable
+          style={[styles.saveButton, (saving || !changed) && styles.saveButtonDisabled]}
+          onPress={handleSave}
+          disabled={saving || !changed}
+          accessibilityState={{ disabled: saving || !changed }}
+        >
           {saving ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.saveButtonText}>Save Changes</Text>}
         </Pressable>
       </ScrollView>
@@ -179,6 +197,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: spacing.lg,
   },
-  saveButtonDisabled: { opacity: 0.6 },
+  saveButtonDisabled: { opacity: 0.45 },
   saveButtonText: { color: colors.white, fontSize: 15, fontWeight: '700' },
 });
