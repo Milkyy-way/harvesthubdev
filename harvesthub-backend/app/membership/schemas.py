@@ -37,6 +37,7 @@ class MembershipOverviewOut(BaseModel):
     free_period_active: bool
     free_period_available: bool  # never used: they can tap Start free month
     free_month_used_elsewhere: bool = False  # this email or phone already had one
+    free_month_used_by: Optional[str] = None  # which one: 'phone' or 'email'
     free_service_fee_min_subtotal: float
     # The service fee the Pass waives (5% of a farm's items), so the cart can
     # say what it would save before checkout.

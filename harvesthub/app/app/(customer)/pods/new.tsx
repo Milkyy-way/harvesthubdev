@@ -11,8 +11,10 @@ import { AddressSearchField } from '../../../components/AddressSearchField';
 import { TextField } from '../../../components/TextField';
 import type { DropKind, DropOptions, DropPointInput, Pod } from '../../../types/pods';
 
-// Starts a pod, or (with ?podId=) changes an existing pod's drop point. The
-// drop point comes first because it decides which days a farm delivers there.
+// Starts a pod, or (with ?podId=) changes an existing pod's drop point.
+// Three steps in order (owner, 2026-12-10): where orders are dropped off, then
+// a day a farm delivers there (with an optional usual farm), then a name. The
+// drop point comes first because it decides which days and farms there are.
 // Everything is checked again by the API: this screen only asks.
 export default function PodFormScreen() {
   const { podId } = useLocalSearchParams<{ podId?: string }>();
@@ -32,6 +34,7 @@ export default function PodFormScreen() {
   const [access, setAccess] = useState('');
   const [options, setOptions] = useState<DropOptions | null>(null);
   const [weekday, setWeekday] = useState<number | null>(null);
+  const [usualFarm, setUsualFarm] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -50,10 +53,16 @@ export default function PodFormScreen() {
     shelter_note: shelter.trim() || null,
   });
 
-  // A change to the drop point can change which days are on offer.
+  // A change to the drop point can change which days and farms are on offer.
   const resetDays = () => {
     setOptions(null);
     setWeekday(null);
+    setUsualFarm(null);
+  };
+
+  const chooseDay = (day: number) => {
+    setWeekday(day);
+    setUsualFarm(null);
   };
 
   const checkDays = async () => {
@@ -62,6 +71,7 @@ export default function PodFormScreen() {
       const res = await apiClient.post<DropOptions>('/pods/drop-options', dropPoint());
       setOptions(res.data);
       setWeekday(null);
+      setUsualFarm(null);
     } catch (err) {
       Alert.alert('Check the drop point', apiErrorMessage(err, 'Please try again.'));
     } finally {
@@ -73,7 +83,12 @@ export default function PodFormScreen() {
     if (weekday === null) return;
     setSaving(true);
     try {
-      const res = await apiClient.post<Pod>('/pods', { ...dropPoint(), name: name.trim(), delivery_weekday: weekday });
+      const res = await apiClient.post<Pod>('/pods', {
+        ...dropPoint(),
+        name: name.trim(),
+        delivery_weekday: weekday,
+        usual_farmer_id: usualFarm,
+      });
       router.replace(`/(customer)/pods/${res.data.id}` as Href);
     } catch (err) {
       Alert.alert("Couldn't start your pod", apiErrorMessage(err, 'Please try again.'));
@@ -117,13 +132,12 @@ export default function PodFormScreen() {
             delivery range.
           </Text>
         ) : (
-          <>
-            <Text style={styles.label}>Pod name</Text>
-            <TextField value={name} onChangeText={setName} placeholder="Elm Street neighbors" maxLength={40} />
-          </>
+          <Text style={styles.intro}>
+            Choose where orders are dropped off, then a delivery day, then a name. Everyone you invite collects there.
+          </Text>
         )}
 
-        <Text style={styles.sectionTitle}>Drop point</Text>
+        <Text style={styles.sectionTitle}>{changing ? 'Drop point' : '1. Where'}</Text>
         <View style={styles.choices}>
           <Choice
             label="My home"
@@ -153,7 +167,7 @@ export default function PodFormScreen() {
           </View>
         ) : (
           <>
-            <Text style={styles.caption}>A lobby, porch or community space, within half a mile of your home.</Text>
+            <Text style={styles.caption}>A lobby, porch or community space you have permission to use.</Text>
             <AddressSearchField
               value={street}
               onChangeText={(text) => {
@@ -193,7 +207,8 @@ export default function PodFormScreen() {
 
         <Text style={styles.label}>{kind === 'home' ? 'Covered or shaded spot (recommended)' : 'Covered or shaded spot'}</Text>
         <TextField value={shelter} onChangeText={setShelter} placeholder="Under the side porch" maxLength={200} />
-        <Text style={styles.label}>Notes for the driver (optional)</Text>
+        <Text style={styles.fine}>Orders with cold items should be collected within 2 hours of delivery.</Text>
+        <Text style={[styles.label, styles.spaced]}>Notes for the driver (optional)</Text>
         <TextField value={access} onChangeText={setAccess} placeholder="Gate code, which door" maxLength={300} />
         <Text style={styles.fine}>Only you and the farm&apos;s driver see these notes.</Text>
 
@@ -214,28 +229,60 @@ export default function PodFormScreen() {
           </View>
         ) : (
           <>
-            <Text style={styles.sectionTitle}>Delivery day</Text>
-            <Text style={styles.caption}>Days a farm delivers to this drop point. Your pod shares one.</Text>
+            <Text style={styles.sectionTitle}>2. When</Text>
+            <Text style={styles.caption}>Days a farm delivers to this drop point. Your pod gets deliveries on one of them.</Text>
             <View style={styles.choices}>
               {options.days.map((d) => (
-                <Choice key={d.weekday} label={d.label} selected={weekday === d.weekday} onPress={() => setWeekday(d.weekday)} />
+                <Choice key={d.weekday} label={d.label} selected={weekday === d.weekday} onPress={() => chooseDay(d.weekday)} />
               ))}
             </View>
-            {chosenDay?.farms.map((farm) => (
-              <View key={farm.farmer_id} style={styles.farmRow}>
-                <Text style={styles.farmName}>{farm.farm_name}</Text>
-                <Text style={styles.farmFee}>
-                  ${farm.pod_delivery_fee.toFixed(2)} split among those who order · ${farm.share.toFixed(2)} each if all 3 members do
+            {chosenDay ? (
+              <>
+                <Text style={styles.caption}>
+                  Members can order from any of these farms. Members who order from the same farm for the same time share its
+                  delivery fee. Tap one to make it your pod&apos;s usual farm, so everyone sees it first (optional).
                 </Text>
-              </View>
-            ))}
-            <Pressable
-              style={[styles.primaryButton, (saving || weekday === null || !name.trim()) && styles.disabled]}
-              onPress={create}
-              disabled={saving || weekday === null || !name.trim()}
-            >
-              {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryButtonText}>Start pod</Text>}
-            </Pressable>
+                {chosenDay.farms.map((farm) => {
+                  const usual = usualFarm === farm.farmer_id;
+                  return (
+                    <Pressable
+                      key={farm.farmer_id}
+                      style={[styles.farmRow, usual && styles.farmRowUsual]}
+                      onPress={() => setUsualFarm(usual ? null : farm.farmer_id)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: usual }}
+                      accessibilityLabel={`${farm.farm_name}, usual farm`}
+                    >
+                      <MaterialIcons
+                        name={usual ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={usual ? colors.primary : colors.textMuted}
+                      />
+                      <View style={styles.flex1}>
+                        <Text style={styles.farmName}>
+                          {farm.farm_name}
+                          {usual ? ' · Usual farm' : ''}
+                        </Text>
+                        <Text style={styles.farmFee}>
+                          ${farm.pod_delivery_fee.toFixed(2)} split among those who order · ${farm.share.toFixed(2)} each if 3
+                          members do
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+
+                <Text style={styles.sectionTitle}>3. Name</Text>
+                <TextField value={name} onChangeText={setName} placeholder="Elm Street neighbors" maxLength={40} />
+                <Pressable
+                  style={[styles.primaryButton, (saving || !name.trim()) && styles.disabled]}
+                  onPress={create}
+                  disabled={saving || !name.trim()}
+                >
+                  {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryButtonText}>Start pod</Text>}
+                </Pressable>
+              </>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -271,6 +318,8 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   row: { flexDirection: 'row', gap: spacing.sm },
   label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: spacing.xs },
+  spaced: { marginTop: spacing.md },
+  intro: { fontSize: 14, lineHeight: 20, color: colors.text, marginBottom: spacing.xs },
   sectionTitle: { fontFamily: fonts.headline, fontSize: 19, color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
   caption: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginBottom: spacing.sm },
   fine: { fontSize: 12, color: colors.textMuted, marginTop: -spacing.sm },
@@ -298,7 +347,16 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.text },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
   switchLabel: { flex: 1, fontSize: 13.5, lineHeight: 19, color: colors.text },
-  farmRow: { paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  farmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  farmRowUsual: { backgroundColor: colors.tint, borderRadius: radius.md },
   farmName: { fontSize: 14.5, fontWeight: '700', color: colors.text },
   farmFee: { fontSize: 12.5, color: colors.textMuted, marginTop: 1 },
   primaryButton: {

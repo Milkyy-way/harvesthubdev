@@ -5,7 +5,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { colors, spacing, radius } from '../../constants/theme';
 import { formatDistance } from './formatDistance';
 import type { FulfillmentMethod } from '../../types/checkout';
-import type { FarmDeliveryOption } from '../../types/delivery';
+import type { FarmDeliveryOption, PodDeliverySlot } from '../../types/delivery';
 import type { FarmPickupOption } from '../../types/pickup';
 
 type Props = {
@@ -57,7 +57,8 @@ export function FulfillmentSelector({
   const homeAvailable = Boolean(delivery?.available);
   const canDeliver = homeAvailable || pods.length > 0;
   const selectedPod = pods.find((p) => p.pod_id === podId) ?? null;
-  const slots = selectedPod ? selectedPod.slots : (delivery?.slots ?? []);
+  const slots: PodDeliverySlot[] = selectedPod ? selectedPod.slots : (delivery?.slots ?? []);
+  const chosenPodSlot = selectedPod ? (selectedPod.slots.find((s) => s.starts_at === deliverySlot) ?? null) : null;
   // The toggle shows the least it can be when a pod is an option.
   const shownFee = selectedPod?.delivery_fee ?? (homeAvailable ? delivery?.delivery_fee : pods[0]?.delivery_fee);
 
@@ -175,7 +176,7 @@ export function FulfillmentSelector({
                   key={pod.pod_id}
                   icon="groups"
                   title={`${pod.pod_name} · $${pod.delivery_fee.toFixed(2)} to $${pod.most_fee.toFixed(2)}`}
-                  line={`$${pod.total_fee.toFixed(2)} split among the members who order. ${pod.drop_address_line}`}
+                  line={`${pod.usual_farm ? "Your pod's usual farm. " : ''}$${pod.total_fee.toFixed(2)} split among the members who order. ${pod.drop_address_line}`}
                   selected={selectedPod?.pod_id === pod.pod_id}
                   onPress={() => onSelectPod(pod.pod_id)}
                 />
@@ -223,10 +224,27 @@ export function FulfillmentSelector({
                 >
                   <Text style={[styles.slotDay, selected && styles.slotTextSelected]}>{slot.label.split(' · ')[0]}</Text>
                   <Text style={[styles.slotTime, selected && styles.slotTextSelected]}>{slot.label.split(' · ')[1]}</Text>
+                  {selectedPod && slot.ordered ? (
+                    <Text style={[styles.slotOrdered, selected && styles.slotTextSelected]}>
+                      {slot.ordered} ordered
+                    </Text>
+                  ) : null}
                 </Pressable>
               );
             })}
           </ScrollView>
+          {chosenPodSlot && chosenPodSlot.share !== undefined ? (
+            <View style={styles.podShare}>
+              <MaterialIcons name="groups" size={16} color={colors.primaryDark} />
+              <Text style={styles.podShareText}>
+                {chosenPodSlot.i_ordered
+                  ? 'You already have an order from this farm for this time, so this one adds no delivery fee.'
+                  : chosenPodSlot.ordered
+                    ? `${chosenPodSlot.ordered} pod member${chosenPodSlot.ordered === 1 ? ' has' : 's have'} ordered from this farm for this time. Delivery is $${chosenPodSlot.share.toFixed(2)} for you now, and less if more members order before it closes.`
+                    : `You're the first in your pod to order from this farm for this time. Delivery is $${chosenPodSlot.share.toFixed(2)} for you now, and less for everyone as members join. We'll let your pod know.`}
+              </Text>
+            </View>
+          ) : null}
           <Text style={styles.fine}>
             {selectedPod
               ? 'Collect it at your drop point. Your card is charged once, when orders close.'
@@ -356,6 +374,17 @@ const styles = StyleSheet.create({
   slotDay: { fontSize: 12.5, fontWeight: '700', color: colors.text },
   slotTime: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
   slotTextSelected: { color: colors.white },
+  slotOrdered: { fontSize: 11, fontWeight: '700', color: colors.primary, marginTop: 2 },
+  podShare: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    alignItems: 'flex-start',
+    backgroundColor: colors.tint,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  podShareText: { flex: 1, fontSize: 12.5, lineHeight: 18, color: colors.text },
   dayChip: {
     borderRadius: radius.pill,
     paddingVertical: 7,

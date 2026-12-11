@@ -103,8 +103,8 @@ export default function PodsScreen() {
       >
         <Text style={styles.title}>Share a drop point with your neighbors</Text>
         <Text style={styles.subtitle}>
-          A pod is 3 to 8 nearby Harvest Pass members with one drop point and one delivery day. Everyone orders and pays on
-          their own, and each farm&apos;s delivery fee is split evenly among those who order.
+          A pod is 3 to 8 Harvest Pass members with one drop point and one delivery day. Everyone orders and pays on their
+          own, and a farm&apos;s delivery fee is split evenly among the members who order from it for the same time.
         </Text>
         <LearnLink label="How pods work" href="/(customer)/learn/pods" style={styles.learn} />
 

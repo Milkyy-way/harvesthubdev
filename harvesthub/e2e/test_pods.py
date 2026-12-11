@@ -2,10 +2,14 @@
 
 1. Three neighbours in one building start the free Harvest Pass month. One
    starts a pod with the building as its drop point, and invites the other two.
-   With three members it's active. Someone without Harvest Pass, and someone
-   who lives too far away, can't join.
+   With three members it's active. Someone without Harvest Pass can't join.
+   Someone who lives miles away can (no distance rule since 2026-12-10): the
+   invite shows them how far it is, but not the host's street. Farm A is the
+   pod's usual farm.
 2. Farm A delivers to pods for $4.50 a stop. Two neighbours order to the pod
    and save a card: nothing is charged yet, and the farm can't see the orders.
+   The first order tells the others (a push), the pod screen shows the farm
+   and time with the live share, and checkout shows it per delivery time.
    The third orders and cancels for free before orders close.
 3. Orders close: the test moves these orders' delivery window to 10 minutes
    from now, so the farm's 12-hour cutoff has passed, and runs the 15-minute
@@ -81,12 +85,20 @@ r.check("the host's building can be a drop point, and Farm A delivers there that
 if farm_offer:
     r.check("the host is shown the $4.50 fee", farm_offer["pod_delivery_fee"] == POD_FEE, farm_offer)
 
-pod = host.post("/pods", {"drop_kind": "home", "name": "ZZ Autotest Pod", "delivery_weekday": weekday})
+pod = host.post("/pods", {"drop_kind": "home", "name": "ZZ Autotest Pod", "delivery_weekday": weekday, "usual_farmer_id": farm_a.id})
+r.check("Farm A is the pod's usual farm, listed first", (pod.get("usual_farm") or {}).get("farmer_id") == farm_a.id
+        and pod["farms"][0]["farmer_id"] == farm_a.id and pod["farms"][0]["is_usual"], (pod.get("usual_farm"), pod["farms"][:1]))
+cleared = host.call("PUT", f"/pods/{pod['id']}/usual-farm", {"farmer_id": None})[1]
+again = host.call("PUT", f"/pods/{pod['id']}/usual-farm", {"farmer_id": farm_a.id})[1]
+r.check("the host can clear the usual farm and set it again", cleared["usual_farm"] is None and again["usual_farm"]["farmer_id"] == farm_a.id)
 pod_id = pod["id"]
 r.check("pod started, waiting for members", pod["status"] in ("draft", "pending") and pod["member_count"] == 1, pod["status"])
 invite = host.post(f"/pods/{pod_id}/invites", {"label": "Apt 202"})
 preview = second.get(f"/pods/invites/{invite['code']}")
 r.check("the invite shows the pod and the host's first name only", preview["pod_name"] == "ZZ Autotest Pod" and " " not in preview["host_first_name"], preview)
+r.check("before joining, a home drop point shows no street, and how far it is",
+        preview["drop_line"].startswith(f"{preview['host_first_name']}'s home") and preview.get("distance_text") == "Under a mile from your home",
+        (preview["drop_line"], preview.get("distance_text")))
 second.post(f"/pods/invites/{invite['code']}/accept")
 invite3 = host.post(f"/pods/{pod_id}/invites", {"label": "Apt 303"})
 pod = third.post(f"/pods/invites/{invite3['code']}/accept")
@@ -98,7 +110,11 @@ inv = host.post(f"/pods/{pod_id}/invites", {"label": "no pass"})
 expect_refused("someone without Harvest Pass can't join", lambda: no_pass.post(f"/pods/invites/{inv['code']}/accept"), 402, "Harvest Pass")
 far = hh.User(customer_email(6))  # has the free month, lives in Silver Spring
 inv = host.post(f"/pods/{pod_id}/invites", {"label": "far"})
-expect_refused("someone who lives too far away can't join", lambda: far.post(f"/pods/invites/{inv['code']}/accept"), 409)
+far_view = far.get(f"/pods/invites/{inv['code']}")
+r.check("someone who lives miles away can join now, and sees how far it is",
+        far_view["can_accept"] and far_view["blocker"] is None and (far_view.get("distance_text") or "").startswith("About "),
+        (far_view["can_accept"], far_view["blocker"], far_view.get("distance_text")))
+host.post(f"/pods/{pod_id}/invites/{inv['id']}/revoke")  # keep the pod at 3 for the split below
 
 # --- 2. Ordering to the pod ------------------------------------------------------------------
 print("\n== 2. Ordering to the pod: a saved card, nothing charged yet")
@@ -113,6 +129,21 @@ for person in (host, second, third):
     if person is host:
         r.check("checkout offers the pod as a delivery choice", pod_opt is not None, opts["pods"])
         r.check("there's a delivery window on the pod's day", slot is not None)
+    pod_slot = next((s for s in (pod_opt or {}).get("slots", []) if slot and s["starts_at"] == slot["starts_at"]), {})
+    if person is host:
+        r.check("checkout, first to order: nobody else yet, $4.50 now", (pod_slot.get("ordered"), pod_slot.get("share")) == (0, POD_FEE), pod_slot)
+        r.check("checkout says Farm A is the pod's usual farm", pod_opt and pod_opt.get("usual_farm") is True)
+    if person is third:
+        r.check("checkout, third to order: 2 ordered, $1.50 now", (pod_slot.get("ordered"), pod_slot.get("share")) == (2, pod_share(POD_FEE, 3)), pod_slot)
+        plans = third.get(f"/pods/{pod_id}")["farm_plans"]
+        r.check("the pod screen shows Farm A: 2 ordered, $2.25 each now, $1.50 if you order",
+                len(plans) == 1 and (plans[0]["farmer_id"], plans[0]["ordered"], plans[0]["share_now"], plans[0]["share_if_join"], plans[0]["is_usual"])
+                == (farm_a.id, 2, pod_share(POD_FEE, 2), pod_share(POD_FEE, 3), True), plans)
+        r.check("the host's first order told the others (a push), once each",
+                hh.q1("select count(*) as n from notifications where kind = 'pod_farm_started' and profile_id = %(p)s and dedupe_key like %(k)s",
+                      p=third.id, k=f"pod_farm_started:{pod_id}:%")["n"] == 1
+                and hh.q1("select count(*) as n from notifications where kind = 'pod_farm_started' and profile_id = %(p)s and dedupe_key like %(k)s",
+                          p=host.id, k=f"pod_farm_started:{pod_id}:%")["n"] == 0)
     group = {"farmer_id": farm_a.id, "fulfillment_method": "delivery", "delivery_starts_at": slot["starts_at"], "pod_id": pod_id}
     pre = person.post("/checkout/preview", {"groups": [group]})["groups"][0]
     if person is host:

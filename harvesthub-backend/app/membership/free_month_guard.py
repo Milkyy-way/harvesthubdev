@@ -51,7 +51,8 @@ def _hash(kind: str, value: str, key: str) -> str:
     return hmac.new(key.encode(), f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()
 
 
-def _hashes_of(db: Session, customer_id) -> list[str]:
+def _hashes_of(db: Session, customer_id) -> list[tuple[str, str]]:
+    """(kind, hash) for this customer's email and phone: kind is 'email' or 'phone'."""
     key = settings.FREE_MONTH_HASH_KEY
     if not key:
         logger.warning("FREE_MONTH_HASH_KEY isn't set, so free months aren't being checked")
@@ -62,22 +63,33 @@ def _hashes_of(db: Session, customer_id) -> list[str]:
     out = []
     normalized_email = normalize_email(email)
     if normalized_email:
-        out.append(_hash("email", normalized_email, key))
+        out.append(("email", _hash("email", normalized_email, key)))
     normalized_phone = normalize_phone(profile.phone if profile else None)
     if normalized_phone:
-        out.append(_hash("phone", normalized_phone, key))
+        out.append(("phone", _hash("phone", normalized_phone, key)))
     return out
+
+
+def used_by(db: Session, customer_id) -> str | None:
+    """Which of this customer's details already had a free month: 'phone',
+    'email', or None. The phone first: it's the one people reuse when they make
+    a second account (the owner, testing, 2026-12-10)."""
+    kinds = dict((h, kind) for kind, h in _hashes_of(db, customer_id))
+    if not kinds:
+        return None
+    found = {
+        kinds[h]
+        for (h,) in db.query(FreeMonthIdentifier.identifier_hash).filter(FreeMonthIdentifier.identifier_hash.in_(list(kinds)))
+    }
+    return "phone" if "phone" in found else "email" if "email" in found else None
 
 
 def already_used(db: Session, customer_id) -> bool:
     """Has this customer's email or phone had a free month before?"""
-    hashes = _hashes_of(db, customer_id)
-    if not hashes:
-        return False
-    return db.query(FreeMonthIdentifier.identifier_hash).filter(FreeMonthIdentifier.identifier_hash.in_(hashes)).first() is not None
+    return used_by(db, customer_id) is not None
 
 
 def remember(db: Session, customer_id) -> None:
     """Doesn't commit."""
-    for identifier_hash in _hashes_of(db, customer_id):
+    for _, identifier_hash in _hashes_of(db, customer_id):
         db.execute(pg_insert(FreeMonthIdentifier).values(identifier_hash=identifier_hash).on_conflict_do_nothing(index_elements=["identifier_hash"]))

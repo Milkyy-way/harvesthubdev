@@ -213,7 +213,14 @@ function JoinView({
         <View style={styles.freeBanner}>
           <MaterialIcons name="info-outline" size={20} color={colors.primaryDark} />
           <Text style={styles.freeBannerText}>
-            This email or phone number has already had a free month, so plans start today. If that&apos;s not right, please contact support.
+            Your{' '}
+            {overview.free_month_used_by === 'phone'
+              ? 'phone number'
+              : overview.free_month_used_by === 'email'
+                ? 'email address'
+                : 'email or phone number'}{' '}
+            already had a free month on another HarvestHub account, so plans start today. If that&apos;s not right, please contact
+            support.
           </Text>
         </View>
       ) : null}

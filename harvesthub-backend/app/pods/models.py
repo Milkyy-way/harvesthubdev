@@ -14,6 +14,9 @@ class Pod(Base):
     name = Column(String, nullable=False)
     status = Column(String, nullable=False, default="draft")  # draft | pending | active | paused | expired | dissolved
     delivery_weekday = Column(SmallInteger, nullable=False)  # 0 = Monday, like datetime.weekday()
+    # The host's pick of one farm: listed first and suggested to members, who
+    # can still order from any farm (0048).
+    usual_farmer_id = Column(UUID(as_uuid=True), nullable=True)
 
     # The drop point: empty while a new host still has to choose one, and
     # cleared once an ended pod has no open orders.

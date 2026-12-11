@@ -111,10 +111,18 @@ export default function PodInviteScreen() {
             </Text>
 
             <View style={styles.facts}>
-              <Fact icon="place" label="Drop point" value={invite.drop_line} />
+              <Fact
+                icon="place"
+                label="Drop point"
+                value={invite.distance_text ? `${invite.drop_line}\n${invite.distance_text}` : invite.drop_line}
+              />
               {invite.shelter_note ? <Fact icon="roofing" label="Where" value={invite.shelter_note} /> : null}
               <Fact icon="event" label="Delivery day" value={`${invite.delivery_day}s`} />
             </View>
+
+            {invite.drop_kind === 'home' && invite.status === 'sent' ? (
+              <Text style={styles.caption}>You&apos;ll see the full address once you join.</Text>
+            ) : null}
 
             <Section title="What's shared">
               <Bullet icon="check" text="Your first name, with the other members." />
@@ -129,7 +137,7 @@ export default function PodInviteScreen() {
 
             <Section
               title="What it costs"
-              caption="The delivery fee is split evenly among the members who order. You order on your own and only pay when you order, charged once when the farm's orders close. The more neighbors order, the less each pays."
+              caption="You order on your own, from any of these farms, and only pay when you order: charged once, when the farm's orders close. A farm's fee is split evenly among the members who order from it for the same time, so the more of you order from one farm, the less each pays."
             >
               {invite.farms.length === 0 ? <Text style={styles.body}>No farm delivers here on this day right now.</Text> : null}
               {invite.farms.map((farm) => (
@@ -240,6 +248,7 @@ const styles = StyleSheet.create({
   bullet: { flexDirection: 'row', gap: spacing.xs, paddingVertical: 4 },
   bulletText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.text },
   body: { fontSize: 14, color: colors.text },
+  caption: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginTop: spacing.xs },
   farmRow: { paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   farmName: { fontSize: 14.5, fontWeight: '700', color: colors.text },
   farmFee: { fontSize: 12.5, color: colors.textMuted, marginTop: 1 },

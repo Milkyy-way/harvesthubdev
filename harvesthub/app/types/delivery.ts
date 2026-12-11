@@ -79,6 +79,13 @@ export interface DeliverySlot {
   label: string;
 }
 
+// A pod delivery time with the live share (2026-12-10).
+export interface PodDeliverySlot extends DeliverySlot {
+  ordered?: number; // other pod households already ordered from this farm for this time
+  share?: number; // what this customer pays if orders closed now, counting them in
+  i_ordered?: boolean; // they already have an order here, so this one adds no delivery fee
+}
+
 export interface PodDeliveryOption {
   pod_id: string;
   pod_name: string;
@@ -88,7 +95,8 @@ export interface PodDeliveryOption {
   most_fee: number; // the most one household pays: never above the farm's regular delivery fee
   households: number; // how many are in the pod
   savings: number; // the most they'd save against this farm's home delivery fee
-  slots: DeliverySlot[]; // this farm's windows on the pod's day
+  slots: PodDeliverySlot[]; // this farm's windows on the pod's day
+  usual_farm?: boolean; // this farm is the pod's usual farm
 }
 
 export interface FarmDeliveryOption {

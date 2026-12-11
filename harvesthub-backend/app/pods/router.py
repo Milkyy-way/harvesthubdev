@@ -15,6 +15,7 @@ from app.pods.schemas import (
     PodOut,
     TransferIn,
     UpdateDropIn,
+    UsualFarmIn,
 )
 
 # Neighborhood Pods — see app/pods/service.py. Customers only: every route is
@@ -89,6 +90,11 @@ def transfer_host(pod_id: str, payload: TransferIn, db: Session = Depends(get_db
 @router.put("/{pod_id}/drop-point", response_model=PodOut)
 def update_drop_point(pod_id: str, payload: UpdateDropIn, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
     return service.update_drop_point(db, customer, pod_id, payload)
+
+
+@router.put("/{pod_id}/usual-farm", response_model=PodOut)
+def set_usual_farm(pod_id: str, payload: UsualFarmIn, db: Session = Depends(get_db), customer=Depends(get_current_customer)):
+    return service.set_usual_farm(db, customer.id, pod_id, payload.farmer_id)
 
 
 @router.post("/{pod_id}/reapprove", response_model=PodOut)

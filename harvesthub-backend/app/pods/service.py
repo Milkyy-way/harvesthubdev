@@ -24,6 +24,16 @@ change until those orders are done, and they're delivered there.
 
 Delivering to a pod (cart options, checkout, the shared stop on a run) is in
 app/delivery/service.py.
+
+No distance rule (owner, 2026-12-10): the spec's half mile is gone. The drop
+point is one place the farm delivers to, so members can live wherever suits
+them, and a lobby or community space can be anywhere the host has permission
+to use. Members order from any farm that delivers there on the pod's day, and
+a fee is shared only between members who order from the same farm for the
+same time, so the app steers them together: the pod's usual farm (the host's
+optional pick), "this week's pod farms" (farm_plans) with live shares, a push
+when the first member orders from a farm (charging.py), and the share at
+checkout (delivery/service.py).
 """
 import logging
 import secrets
@@ -37,7 +47,7 @@ from sqlalchemy.orm import Session
 
 from app.core.geo import haversine_km
 from app.core.geocoding import REFRESH_AFTER, ZIP, geocode_address
-from app.core.localtime import LOCAL_TZ, to_local
+from app.core.localtime import LOCAL_TZ, to_local, window_label
 from app.core.models import Profile
 from app.customers.models import CustomerProfile
 from app.delivery import service as delivery_service
@@ -53,12 +63,11 @@ from app.pods.schemas import DropPointIn
 
 logger = logging.getLogger(__name__)
 
-# The spec's "defaults to tune".
+# The spec's "defaults to tune". Its 0.5-mile radius was dropped (2026-12-10).
 MIN_MEMBERS = 3  # the host + 2
 SIZE_CAP = 8
 INVITE_TTL = timedelta(hours=72)
 POD_EXPIRY = timedelta(days=7)
-RADIUS_MILES = 0.5
 REINVITE_COOLDOWN = timedelta(days=30)
 GRACE_PERIOD = timedelta(days=7)  # one weekly delivery cycle
 
@@ -121,16 +130,26 @@ def _miles(a_lat, a_lng, b_lat, b_lng) -> float:
     return haversine_km(a_lat, a_lng, b_lat, b_lng) / KM_PER_MILE
 
 
-def _distance_problem(customer: CustomerProfile | None, pod: Pod) -> str | None:
-    """Why this customer's home doesn't qualify for this drop point. Refuses
-    a ZIP-level guess instead of trusting it (app/core/geocoding.py)."""
-    if customer is None or customer.latitude is None or customer.location_precision == ZIP:
-        return "We couldn't pinpoint your address. Check it in Edit Profile, then try again."
+def _drop_point_problem(pod: Pod) -> str | None:
+    """Joining or approving needs a drop point to say yes to. Where the
+    member lives doesn't matter (2026-12-10)."""
     if pod.latitude is None:
         return "This pod is choosing a new drop point. Try again once it has one."
-    if _miles(customer.latitude, customer.longitude, pod.latitude, pod.longitude) > RADIUS_MILES:
-        return f"You need to live within {RADIUS_MILES:g} miles of the pod's drop point to join."
     return None
+
+
+def _distance_text(customer: CustomerProfile | None, pod: Pod) -> str | None:
+    """How far the drop point is from their home, for the invite screen. Whole
+    miles for a host's home, so the link can't be used to pin it down."""
+    if customer is None or customer.latitude is None or customer.location_precision == ZIP or pod.latitude is None:
+        return None
+    miles = _miles(customer.latitude, customer.longitude, pod.latitude, pod.longitude)
+    if pod.drop_kind == "home":
+        if miles < 1:
+            return "Under a mile from your home"
+        whole = round(miles)
+        return f"About {whole} mile{'' if whole == 1 else 's'} from your home"
+    return f"{miles:.1f} miles from your home"
 
 
 # --- The drop point lock ----------------------------------------------------------------
@@ -447,17 +466,14 @@ def _resolve_drop(customer: CustomerProfile, payload: DropPointIn) -> dict:
     }
 
 
-def _check_drop_rules(customer: CustomerProfile, drop: dict, payload: DropPointIn) -> None:
-    """The spec's table: home vs. neutral. The host must live near it too."""
+def _check_drop_rules(drop: dict, payload: DropPointIn) -> None:
+    """The spec's table: home vs. neutral. A neutral location can be anywhere
+    (2026-12-10), with permission and a sheltered spot."""
     if drop["drop_kind"] == "neutral":
         if not payload.permission_attested:
             raise _bad_request("Please confirm you have permission to use this location.")
         if not (payload.shelter_note or "").strip():
             raise _bad_request("Say where the covered or shaded spot is, so orders aren't left in the sun or rain.")
-    if customer.latitude is None or customer.location_precision == ZIP:
-        raise _bad_request("We couldn't pinpoint your address. Check it in Edit Profile, then try again.")
-    if _miles(customer.latitude, customer.longitude, drop["latitude"], drop["longitude"]) > RADIUS_MILES:
-        raise _bad_request(f"The drop point must be within {RADIUS_MILES:g} miles of your home.")
 
 
 def _apply_drop(pod: Pod, drop: dict, payload: DropPointIn, now: datetime) -> None:
@@ -469,8 +485,24 @@ def _apply_drop(pod: Pod, drop: dict, payload: DropPointIn, now: datetime) -> No
     pod.permission_attested_at = now if drop["drop_kind"] == "neutral" else None
 
 
-def _farms_out(farms: list[dict]) -> list[dict]:
-    return [{k: f[k] for k in ("farmer_id", "farm_name", "pod_delivery_fee", "share", "savings")} for f in farms]
+def _farms_out(farms: list[dict], usual_farmer_id=None) -> list[dict]:
+    """The usual farm first, then by name."""
+    usual = str(usual_farmer_id) if usual_farmer_id else None
+    out = [
+        {**{k: f[k] for k in ("farmer_id", "farm_name", "pod_delivery_fee", "share", "savings")}, "is_usual": f["farmer_id"] == usual}
+        for f in farms
+    ]
+    return sorted(out, key=lambda f: not f["is_usual"])
+
+
+def _check_usual_farm(db: Session, latitude: float, longitude: float, weekday: int, farmer_id: str | None):
+    """The host's pick must deliver to this drop point on this day. Returns its id."""
+    if not farmer_id:
+        return None
+    farms = delivery_service.pod_farms_near(db, latitude, longitude, weekday)
+    if not any(f["farmer_id"] == farmer_id for f in farms):
+        raise _bad_request(f"That farm doesn't deliver to this drop point on {_WEEKDAYS[weekday]}s.")
+    return uuid.UUID(farmer_id)
 
 
 def drop_options(db: Session, customer: CustomerProfile, payload: DropPointIn) -> dict:
@@ -498,9 +530,10 @@ def _require_benefits(db: Session, customer_id, doing: str) -> None:
 def create_pod(db: Session, customer: CustomerProfile, payload) -> dict:
     _require_benefits(db, customer.id, "start a pod")
     drop = _resolve_drop(customer, payload)
-    _check_drop_rules(customer, drop, payload)
+    _check_drop_rules(drop, payload)
     if not delivery_service.pod_farms_near(db, drop["latitude"], drop["longitude"], payload.delivery_weekday):
         raise _bad_request(f"No farm delivers to pods at this location on {_WEEKDAYS[payload.delivery_weekday]}s yet.")
+    usual = _check_usual_farm(db, drop["latitude"], drop["longitude"], payload.delivery_weekday, payload.usual_farmer_id)
 
     now = _now()
     pod = Pod(
@@ -509,6 +542,7 @@ def create_pod(db: Session, customer: CustomerProfile, payload) -> dict:
         name=payload.name.strip(),
         status="draft",
         delivery_weekday=payload.delivery_weekday,
+        usual_farmer_id=usual,
     )
     _apply_drop(pod, drop, payload, now)
     db.add(pod)
@@ -556,7 +590,64 @@ def _next_orders(db: Session, pod: Pod, members: int) -> dict | None:
     }
 
 
-def _summary(db: Session, pod: Pod, member: PodMember) -> dict:
+def _farm_plans(db: Session, pod: Pod, customer_id) -> list[dict]:
+    """Every farm and delivery time with pod orders waiting for the cutoff:
+    what "this week's pod farms" shows, so members can join the farm others
+    chose and share its fee. Counts only, never who (the spec's privacy rule)."""
+    rows = (
+        db.query(StoreOrder, Order.customer_id)
+        .join(Order, Order.id == StoreOrder.order_id)
+        .join(Payment, Payment.order_id == Order.id)
+        .filter(StoreOrder.pod_id == pod.id, Payment.status == AWAITING_CUTOFF, StoreOrder.status == "pending_payment")
+        .order_by(StoreOrder.delivery_window_starts_at)
+        .all()
+    )
+    groups: dict = {}
+    for so, who in rows:
+        groups.setdefault((so.farmer_id, so.delivery_window_starts_at), []).append((so, who))
+    plans = []
+    for (farmer_id, starts_at), orders in groups.items():
+        first = orders[0][0]
+        households = {who for _, who in orders}
+        # As charging.py divides it: the lowest full fee anyone was shown,
+        # and no share above the most each was shown.
+        full = min(float(so.pod_full_fee) for so, _ in orders)
+        most = min(float(so.delivery_fee) for so, _ in orders)
+        s = db.get(FarmDeliverySettings, farmer_id)
+        mine = customer_id in households
+        share_if_join = None
+        if not mine and s is not None:
+            fee = min(full, float(s.pod_delivery_fee))
+            share_if_join = delivery_service.pod_share(fee, len(households) + 1, delivery_service.pod_most(s))
+        plans.append(
+            {
+                "farmer_id": str(farmer_id),
+                "farm_name": first.farm_name,
+                "window_label": window_label(starts_at, first.delivery_window_ends_at or starts_at),
+                "starts_at": starts_at.isoformat(),
+                "closes_at": (starts_at - timedelta(hours=s.cutoff_hours if s else 0)).isoformat(),
+                "ordered": len(households),
+                "i_ordered": mine,
+                "share_now": delivery_service.pod_share(full, len(households), most),
+                "share_if_join": share_if_join,
+                "is_usual": farmer_id == pod.usual_farmer_id,
+            }
+        )
+    plans.sort(key=lambda p: (p["starts_at"], -p["ordered"]))
+    return plans[:6]
+
+
+def _usual_farm(db: Session, pod: Pod, farms: list[dict] | None = None) -> dict | None:
+    """The usual farm, while it still delivers to the drop point on the pod's day."""
+    if pod.usual_farmer_id is None or pod.latitude is None:
+        return None
+    if farms is None:
+        farms = delivery_service.pod_farms_near(db, pod.latitude, pod.longitude, pod.delivery_weekday)
+    match = next((f for f in farms if f["farmer_id"] == str(pod.usual_farmer_id)), None)
+    return {"farmer_id": match["farmer_id"], "farm_name": match["farm_name"]} if match else None
+
+
+def _summary(db: Session, pod: Pod, member: PodMember, farms: list[dict] | None = None) -> dict:
     count = db.query(func.count(PodMember.id)).filter(PodMember.pod_id == pod.id, PodMember.status == "active").scalar()
     return {
         "id": str(pod.id),
@@ -570,6 +661,8 @@ def _summary(db: Session, pod: Pod, member: PodMember) -> dict:
         "needs_drop_point": pod.latitude is None,
         "needs_pass": not has_member_benefits(db, member.customer_id),
         "next_orders": _next_orders(db, pod, count),
+        "farm_plans": _farm_plans(db, pod, member.customer_id),
+        "usual_farm": _usual_farm(db, pod, farms),
     }
 
 
@@ -607,14 +700,13 @@ def get_pod(db: Session, customer_id, pod_id: str) -> dict:
     )
     home = db.get(CustomerProfile, customer_id) if is_host and pod.drop_kind == "home" else None
     out = {
-        **_summary(db, pod, member),
+        **_summary(db, pod, member, farms),
         "delivery_weekday": pod.delivery_weekday,
         "drop_kind": pod.drop_kind,
         "shelter_note": pod.shelter_note,
         "access_notes": pod.access_notes if is_host else None,
         "min_members": MIN_MEMBERS,
         "size_cap": SIZE_CAP,
-        "radius_miles": RADIUS_MILES,
         "expires_at": _iso(pod.first_invite_at + POD_EXPIRY) if pod.status == "pending" and pod.first_invite_at else None,
         "grace_ends_at": _iso(pod.grace_ends_at),
         "reapprove_by": _iso(pod.reapprove_by),
@@ -647,10 +739,40 @@ def get_pod(db: Session, customer_id, pod_id: str) -> dict:
             }
             for i in invites
         ],
-        "farms": _farms_out(farms),
+        "farms": _farms_out(farms, pod.usual_farmer_id),
     }
     db.commit()
     return out
+
+
+def set_usual_farm(db: Session, customer_id, pod_id: str, farmer_id: str | None) -> dict:
+    """The host's pick, listed first and suggested to members, who can still
+    order from any farm (owner, 2026-12-10). Members hear about a new one."""
+    pod, _ = _pod_i_host(db, pod_id, customer_id)
+    if farmer_id and pod.latitude is None:
+        db.rollback()
+        raise _conflict("Choose a drop point first.")
+    try:
+        usual = _check_usual_farm(db, pod.latitude, pod.longitude, pod.delivery_weekday, farmer_id) if farmer_id else None
+    except HTTPException:
+        db.rollback()
+        raise
+    if usual == pod.usual_farmer_id:
+        db.commit()
+        return get_pod(db, customer_id, pod_id)
+    pod.usual_farmer_id = usual
+    notices: list[Notice] = []
+    if usual is not None:
+        farm = _usual_farm(db, pod)
+        notices = _notices(
+            _members(db, pod.id),
+            "pod_usual_farm",
+            {**_ctx(pod), "farmer_id": str(usual), "farm_name": farm["farm_name"] if farm else "A farm"},
+            f"pod_usual_farm:{pod.id}:{usual}",
+            skip=customer_id,
+        )
+    _commit_and_announce(db, notices)
+    return get_pod(db, customer_id, pod_id)
 
 
 # --- Invites -------------------------------------------------------------------------------
@@ -764,40 +886,52 @@ def _eligibility_problem(db: Session, invite: PodInvite, pod: Pod, customer: Cus
     )
     if in_same_day:
         return f"You're already in a pod that delivers on {_WEEKDAYS[pod.delivery_weekday]}s."
-    return _distance_problem(customer, pod)
+    return _drop_point_problem(pod)
+
+
+def _invite_drop_line(db: Session, pod: Pod, member: bool) -> str:
+    """A host's home: the street only once they've joined, so a forwarded link
+    doesn't tell a stranger where the host lives. A lobby or community space
+    is shown in full: it's where they'd collect."""
+    if pod.latitude is None:
+        return "To be chosen"
+    if pod.drop_kind == "home" and not member:
+        near = f", near {pod.address_city}, {pod.address_state}" if pod.address_city else ""
+        return f"{_first_name(db, pod.host_id)}'s home{near}"
+    return _address_line(pod) or "To be chosen"
 
 
 def preview_invite(db: Session, customer: CustomerProfile, code: str) -> dict:
-    """The accept screen. The street address only for someone within the
-    radius of it: a forwarded link shouldn't tell a stranger where the host
-    lives."""
+    """The accept screen. Anyone can join wherever they live (2026-12-10):
+    they see how far the drop point is from their home, and decide."""
     invite, pod = _invite_by_code(db, code, lock=True)
     notices = _advance(db, pod)
     _commit_and_announce(db, notices)
     invite, pod = _invite_by_code(db, code)
     problem = _eligibility_problem(db, invite, pod, customer)
-    nearby = _distance_problem(customer, pod) is None
     needs_pass = not has_member_benefits(db, customer.id)
     count = db.query(func.count(PodMember.id)).filter(PodMember.pod_id == pod.id, PodMember.status == "active").scalar()
+    member = _member_of(db, pod.id, customer.id) is not None
     # What they'd pay once they've joined.
-    households = count if _member_of(db, pod.id, customer.id) else count + 1
+    households = count if member else count + 1
     farms = (
         delivery_service.pod_farms_near(db, pod.latitude, pod.longitude, pod.delivery_weekday, households=max(households, MIN_MEMBERS))
         if pod.latitude is not None
         else []
     )
-    drop_line = _address_line(pod) if nearby else None
     return {
         "status": invite.status,
         "host_first_name": _first_name(db, pod.host_id),
         "pod_name": pod.name,
         "pod_status": pod.status,
         "delivery_day": _WEEKDAYS[pod.delivery_weekday],
-        "drop_line": drop_line or (f"Near {pod.address_city}, {pod.address_state}" if pod.address_city else "To be chosen"),
-        "shelter_note": pod.shelter_note if nearby else None,
+        "drop_line": _invite_drop_line(db, pod, member),
+        "drop_kind": pod.drop_kind,
+        "distance_text": _distance_text(customer, pod),
+        "shelter_note": pod.shelter_note,
         "member_count": count,
         "size_cap": SIZE_CAP,
-        "farms": _farms_out(farms),
+        "farms": _farms_out(farms, pod.usual_farmer_id),
         "can_accept": problem is None and not needs_pass,
         "blocker": problem,
         "needs_harvest_pass": needs_pass and problem is None,
@@ -941,7 +1075,7 @@ def update_drop_point(db: Session, customer: CustomerProfile, pod_id: str, paylo
             "and they'll be delivered there. You can change it after that."
         )
     drop = _resolve_drop(customer, payload)
-    _check_drop_rules(customer, drop, payload)
+    _check_drop_rules(drop, payload)
     if not fixed:
         order_farms = {
             farmer_id
@@ -988,7 +1122,7 @@ def update_drop_point(db: Session, customer: CustomerProfile, pod_id: str, paylo
 
 def reapprove_drop_point(db: Session, customer: CustomerProfile, pod_id: str) -> dict:
     pod, member = _pod_i_am_in(db, pod_id, customer.id)
-    problem = _distance_problem(customer, pod)
+    problem = _drop_point_problem(pod)
     if problem:
         db.rollback()
         raise _conflict(problem)

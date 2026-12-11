@@ -113,6 +113,15 @@ class DeliverySlotOut(BaseModel):
     label: str
 
 
+class PodSlotOut(DeliverySlotOut):
+    # Other pod households already ordered from this farm for this time, and
+    # what this customer would pay if orders closed now with them in. Less if
+    # more order before the cutoff (2026-12-10).
+    ordered: int = 0
+    share: float = 0.0
+    i_ordered: bool = False  # they already have an order here: this one adds no fee
+
+
 class PodDeliveryOptionOut(BaseModel):
     pod_id: str  # send back as pod_id at checkout
     pod_name: str
@@ -122,7 +131,8 @@ class PodDeliveryOptionOut(BaseModel):
     most_fee: float  # the most one household pays: never above the regular delivery fee
     households: int  # how many are in the pod
     savings: float  # the most they'd save against this farm's home delivery fee
-    slots: list[DeliverySlotOut]  # this farm's windows on the pod's day
+    slots: list[PodSlotOut]  # this farm's windows on the pod's day
+    usual_farm: bool = False  # this farm is the pod's usual farm
 
 
 class FarmDeliveryOptionOut(BaseModel):

@@ -9,8 +9,8 @@ Order of attempts:
   3. ZIP code centroid — only a rough area, possibly miles off.
 
 Every result says how exact it is (location_precision), so features that
-need a real door — Neighborhood Pods' 0.5 mi check — can refuse a ZIP-level
-guess instead of trusting it.
+need a real door — a Neighborhood Pod at the host's home, and the distance
+an invite shows — can refuse a ZIP-level guess instead of trusting it.
 
 Google's terms let us keep its coordinates for at most 30 days, so every
 stored location is re-geocoded before then: the scheduled job refreshes

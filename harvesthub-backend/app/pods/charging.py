@@ -31,6 +31,7 @@ import stripe
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.localtime import window_label
 from app.delivery import service as delivery_service
 from app.delivery.models import FarmDeliverySettings
 from app.membership import service as membership_service
@@ -139,6 +140,64 @@ def _place(db: Session, order: Order, payment: Payment, method_id: str) -> None:
         "pod_order_scheduled",
         {"farm_name": so.farm_name, "order_id": str(order.id), "charge_at": _cutoff_of(db, so)},
         dedupe_key=f"pod_order_scheduled:{order.id}",
+    )
+    if so.pod_id:
+        _first_order_nudge(db, order, so)
+
+
+def _first_order_nudge(db: Session, order: Order, so: StoreOrder) -> None:
+    """The first household to order from a farm for a delivery time tells the
+    rest of the pod, so they can order from the same farm and share its fee
+    (owner, 2026-12-10: a pod takes any farm, so this is what brings members
+    onto one). Later orders don't: the reminder before the cutoff covers them.
+    Nor does one placed close to the cutoff: the reminder goes out then."""
+    cutoff = _cutoff_of(db, so)
+    if _now() >= cutoff - _REMINDER_BEFORE:
+        return
+    households = {
+        customer_id
+        for (customer_id,) in db.query(Order.customer_id)
+        .join(StoreOrder, StoreOrder.order_id == Order.id)
+        .join(Payment, Payment.order_id == Order.id)
+        .filter(
+            StoreOrder.pod_id == so.pod_id,
+            StoreOrder.farmer_id == so.farmer_id,
+            StoreOrder.delivery_window_starts_at == so.delivery_window_starts_at,
+            Payment.status == AWAITING_CUTOFF,
+            StoreOrder.status == "pending_payment",
+        )
+    }
+    if households != {order.customer_id}:
+        return
+    pod = db.get(Pod, so.pod_id)
+    s = db.get(FarmDeliverySettings, so.farmer_id)
+    if pod is None or s is None:
+        return
+    most = delivery_service.pod_most(s)
+    share_two = delivery_service.pod_share(min(float(so.pod_full_fee), float(s.pod_delivery_fee)), 2, most)
+    ctx = {
+        "pod_id": str(pod.id),
+        "pod_name": pod.name,
+        "farmer_id": str(so.farmer_id),
+        "farm_name": so.farm_name,
+        "window": window_label(so.delivery_window_starts_at, so.delivery_window_ends_at or so.delivery_window_starts_at),
+        "cutoff": cutoff,
+        "share_two": share_two,
+        "most": most,
+    }
+    others = (
+        db.query(PodMember.customer_id)
+        .filter(PodMember.pod_id == pod.id, PodMember.status == "active", PodMember.customer_id != order.customer_id)
+        .all()
+    )
+    key = f"pod_farm_started:{pod.id}:{so.farmer_id}:{so.delivery_window_starts_at.isoformat()}"
+    notify_many(
+        db,
+        [
+            Notice(customer_id, "pod_farm_started", ctx, f"{key}:{customer_id}")
+            for (customer_id,) in others
+            if membership_service.has_member_benefits(db, customer_id)
+        ],
     )
 
 

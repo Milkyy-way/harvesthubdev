@@ -8,23 +8,37 @@ function closes(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { weekday: 'long' });
 }
 
+function money(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
 // Home's Neighborhood Pods card: what's happening in their pod, or, when
 // they're in none, the two ways in side by side: start one, or join with the
 // code a neighbor sent (2026-11-14: joining used to be hidden behind "Start").
 export function PodsHomeCard({ pods, isMember }: { pods: PodSummary[] | null; isMember: boolean }) {
   const router = useRouter();
   if (!pods) return null;
-  const pod = pods.find((p) => p.next_orders) ?? pods[0] ?? null;
+  const pod = pods.find((p) => p.farm_plans?.length || p.next_orders) ?? pods[0] ?? null;
   if (!pod) return <JoinOrStart isMember={isMember} />;
 
+  // The farm members are ordering from that I haven't joined yet, first:
+  // that's where my share is lowest (2026-12-10).
+  const plans = pod.farm_plans ?? [];
+  const plan = plans.find((p) => !p.i_ordered) ?? plans[0] ?? null;
   const title = pod.name;
   const action = 'Open';
   const body = pod.needs_pass
     ? 'Join Harvest Pass to order to your pod.'
-    : pod.next_orders
+    : plan
+      ? plan.i_ordered
+        ? `You ordered from ${plan.farm_name} for ${plan.window_label.split(' · ')[0]}. ${plan.ordered} member${plan.ordered === 1 ? '' : 's'} ordered, ${money(plan.share_now)} each now.`
+        : `${plan.farm_name}, ${plan.window_label.split(' · ')[0]}: ${plan.ordered} member${plan.ordered === 1 ? '' : 's'} ordered. ${money(plan.share_now)} each now${plan.share_if_join !== null ? `, ${money(plan.share_if_join)} if you order` : ''}.`
+      : pod.next_orders
       ? `${pod.next_orders.ordered} of ${pod.next_orders.total} members have ordered from ${pod.next_orders.farm_name}. Orders close ${closes(pod.next_orders.closes_at)}.`
       : pod.status === 'active'
-        ? `Active. Order for ${pod.delivery_day} and split the delivery fee.`
+        ? pod.usual_farm
+          ? `Usual farm: ${pod.usual_farm.farm_name}. Order for ${pod.delivery_day} and split the delivery fee.`
+          : `Active. Order for ${pod.delivery_day} and split the delivery fee.`
         : pod.status === 'paused'
           ? 'Paused. It needs attention to take orders again.'
           : 'Invite neighbors to get your pod going.';
@@ -65,7 +79,7 @@ function JoinOrStart({ isMember }: { isMember: boolean }) {
         </View>
         <View style={styles.textWrap}>
           <Text style={styles.title}>Share delivery with neighbors</Text>
-          <Text style={styles.label}>One drop point near you, and the delivery fee split between the neighbors who order.</Text>
+          <Text style={styles.label}>One drop point, and the delivery fee split between the neighbors who order.</Text>
         </View>
       </View>
       <View style={styles.buttons}>

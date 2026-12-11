@@ -376,6 +376,47 @@ def _pod_slots(db: Session, farmer_id, s: FarmDeliverySettings, pod: Pod, member
     return slots
 
 
+def _pod_orders_waiting(db: Session, pod_id, farmer_id) -> dict:
+    """This pod's orders from this farm waiting for the cutoff, per delivery
+    time: who ordered, and the lowest full fee anyone was shown."""
+    rows = (
+        db.query(StoreOrder.delivery_window_starts_at, Order.customer_id, StoreOrder.pod_full_fee)
+        .join(Order, Order.id == StoreOrder.order_id)
+        .join(Payment, Payment.order_id == Order.id)
+        .filter(
+            StoreOrder.pod_id == pod_id,
+            StoreOrder.farmer_id == farmer_id,
+            Payment.status == AWAITING_CUTOFF,
+            StoreOrder.status == "pending_payment",
+        )
+        .all()
+    )
+    out: dict = {}
+    for starts_at, customer_id, full_fee in rows:
+        group = out.setdefault(starts_at, {"households": set(), "full": float(full_fee)})
+        group["households"].add(customer_id)
+        group["full"] = min(group["full"], float(full_fee))
+    return out
+
+
+def _pod_slot_out(a: datetime, b: datetime, waiting: dict, customer_id, s: FarmDeliverySettings) -> dict:
+    """A pod delivery time with the live share: what this customer pays if
+    orders closed now, counting them in (2026-12-10: it steers members onto
+    the farm and time others chose)."""
+    group = waiting.get(a)
+    others = (group["households"] - {customer_id}) if group else set()
+    mine = bool(group) and customer_id in group["households"]
+    fee = min(group["full"], _money(s.pod_delivery_fee)) if group else _money(s.pod_delivery_fee)
+    return {
+        "starts_at": a.isoformat(),
+        "ends_at": b.isoformat(),
+        "label": window_label(a, b),
+        "ordered": len(others),
+        "share": 0.0 if mine else pod_share(fee, len(others) + 1, pod_most(s)),
+        "i_ordered": mine,
+    }
+
+
 def _pod_options(db: Session, customer_id, farmer: FarmerProfile | None, s: FarmDeliverySettings | None, now: datetime) -> list[dict]:
     if farmer is None or s is None:
         return []
@@ -387,6 +428,7 @@ def _pod_options(db: Session, customer_id, farmer: FarmerProfile | None, s: Farm
         if slots:
             households = pod_household_count(db, pod.id)
             terms = _share_terms(s, households)
+            waiting = _pod_orders_waiting(db, pod.id, farmer.id)
             out.append(
                 {
                     "pod_id": str(pod.id),
@@ -397,9 +439,8 @@ def _pod_options(db: Session, customer_id, farmer: FarmerProfile | None, s: Farm
                     "most_fee": terms["most"],
                     "households": households,
                     "savings": terms["savings"],
-                    "slots": [
-                        {"starts_at": a.isoformat(), "ends_at": b.isoformat(), "label": window_label(a, b)} for a, b in slots[:6]
-                    ],
+                    "slots": [_pod_slot_out(a, b, waiting, customer_id, s) for a, b in slots[:6]],
+                    "usual_farm": pod.usual_farmer_id == farmer.id,
                 }
             )
     return out

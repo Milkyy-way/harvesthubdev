@@ -59,7 +59,11 @@ BENEFIT_STATUSES = ("trialing", "active", "past_due")
 # not worth a Stripe trial measured in minutes.
 _MIN_TRIAL_LEFT = timedelta(hours=1)
 
-_FREE_MONTH_USED_ELSEWHERE = "This email or phone number has already had a free month."
+def used_elsewhere_message(kind: str | None) -> str:
+    """Says which detail matched, so someone who never took the Pass on this
+    account knows why (the owner, 2026-12-10)."""
+    what = {"phone": "phone number", "email": "email address"}.get(kind or "", "email or phone number")
+    return f"Your {what} already had a free month on another HarvestHub account, so plans start today."
 _SETUP_PURPOSE_JOIN = "harvest_pass"
 _SETUP_PURPOSE_CARD = "harvest_pass_card"
 
@@ -90,8 +94,10 @@ def start_free_month(db: Session, customer_id) -> dict:
     period = db.get(FreePeriod, customer_id)
     if period is not None and not _free_period_active(period):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You've already used your free month.")
-    if period is None and free_month_guard.already_used(db, customer_id):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_FREE_MONTH_USED_ELSEWHERE)
+    if period is None:
+        kind = free_month_guard.used_by(db, customer_id)
+        if kind:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=used_elsewhere_message(kind))
     ensure_free_period(db, customer_id)
     return get_overview(db, customer_id)
 
@@ -531,7 +537,8 @@ def get_overview(db: Session, customer_id) -> dict:
     free_active = _free_period_active(period)
     membership = live_membership(db, customer_id)
     paid_benefits = membership is not None and membership.status in BENEFIT_STATUSES
-    used_elsewhere = period is None and membership is None and free_month_guard.already_used(db, customer_id)
+    used_by = free_month_guard.used_by(db, customer_id) if period is None and membership is None else None
+    used_elsewhere = used_by is not None
     return {
         "monthly_price": HARVEST_PASS_MONTHLY_PRICE,
         "plans": plan_options(),
@@ -540,6 +547,7 @@ def get_overview(db: Session, customer_id) -> dict:
         "free_period_active": free_active,
         "free_period_available": period is None and membership is None and not used_elsewhere,
         "free_month_used_elsewhere": used_elsewhere,
+        "free_month_used_by": used_by,
         "free_service_fee_min_subtotal": MEMBER_FREE_SERVICE_FEE_MIN_SUBTOTAL,
         "service_fee_rate": SERVICE_FEE_RATE,
         # Has the benefits right now — paid, or the free period.

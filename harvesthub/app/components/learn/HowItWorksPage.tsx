@@ -61,19 +61,19 @@ const PAGES: Record<LearnAudience, Record<LearnTopic, Page>> = {
       steps: [
         {
           title: 'Start or join a pod',
-          body: 'A pod is 3 to 8 Harvest Pass members who live close together. Start one and invite neighbors with a code, or join with the code a neighbor sends you.',
+          body: 'A pod is 3 to 8 Harvest Pass members who share one drop point. Start one and invite neighbors with a code, or join with the code a neighbor sends you.',
         },
         {
           title: 'One drop point',
-          body: 'The pod has one place everyone can reach, like a porch or a building lobby, and one delivery day.',
+          body: 'The pod has one place everyone can reach, like a porch or a building lobby, and one delivery day. Collect orders with cold items within 2 hours of delivery.',
         },
         {
           title: 'Order on your own',
-          body: 'Each member orders and pays for their own food before orders close.',
+          body: 'Each member orders and pays for their own food before orders close, from any farm that delivers to the pod. The pod screen shows which farms members are ordering from.',
         },
         {
           title: 'Share the delivery',
-          body: 'The farm makes one delivery to the drop point, and its fee is split evenly between the members who ordered. You never pay more than the farm’s regular delivery fee.',
+          body: 'Members who order from the same farm for the same time share one delivery, and its fee is split evenly between them. You never pay more than the farm’s regular delivery fee.',
         },
       ],
       note: 'Pods are part of Harvest Pass.',
@@ -120,7 +120,7 @@ const PAGES: Record<LearnAudience, Record<LearnTopic, Page>> = {
         },
         {
           title: 'Pods order from you',
-          body: 'A pod is 3 to 8 Harvest Pass members who live close together. Each one orders and pays on their own before your orders close.',
+          body: 'A pod is 3 to 8 Harvest Pass members who share one drop point. Each one orders and pays on their own before your orders close.',
         },
         {
           title: 'One delivery',

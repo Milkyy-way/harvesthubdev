@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # Shown on the public legal pages (/privacy, /terms, /delete-account).
     COMPANY_NAME: str = "HarvestHub"  # the registered company name once the LLC exists
     SUPPORT_EMAIL: str = "support@harvesthubmarket.com"
-    LEGAL_EFFECTIVE_DATE: str = "November 20, 2026"
+    LEGAL_EFFECTIVE_DATE: str = "December 10, 2026"
 
     # Where the shared app link (/app) sends people. IOS_APP_URL can be the
     # App Store link, or until then a TestFlight public link; unset, iPhones

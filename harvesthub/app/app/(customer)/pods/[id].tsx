@@ -11,7 +11,14 @@ import { formatLongDate } from '../../../lib/harvestPass';
 import { podInviteUrl } from '../../../constants/legal';
 import { Section } from '../../../components/Section';
 import { TextField } from '../../../components/TextField';
-import { POD_STATUS_LABELS, type InviteStatus, type Pod, type PodInvite, type PodMember } from '../../../types/pods';
+import {
+  POD_STATUS_LABELS,
+  type InviteStatus,
+  type Pod,
+  type PodFarmPlan,
+  type PodInvite,
+  type PodMember,
+} from '../../../types/pods';
 
 const INVITE_LABELS: Record<InviteStatus, string> = {
   sent: 'Waiting for an answer',
@@ -21,8 +28,21 @@ const INVITE_LABELS: Record<InviteStatus, string> = {
   revoked: 'Withdrawn',
 };
 
-// One pod: where it stands, its members (first names only) and, for the host,
-// invites and the choices that come with hosting.
+function money(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+function closesLabel(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function membersOrdered(n: number): string {
+  return `${n} member${n === 1 ? '' : 's'} ordered`;
+}
+
+// One pod: where it stands, what members are ordering (so they can share a
+// farm's fee), its members (first names only) and, for the host, invites and
+// the choices that come with hosting.
 export default function PodDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -147,7 +167,14 @@ export default function PodDetailScreen() {
     ]);
   };
 
+  const openFarm = (farmerId: string) => router.push({ pathname: '/(customer)/farmer/[id]', params: { id: farmerId } });
+
+  const setUsualFarm = (farmerId: string | null) =>
+    act(() => apiClient.put(`/pods/${id}/usual-farm`, { farmer_id: farmerId }), "Couldn't change the usual farm");
+
   const needed = pod ? Math.max(pod.min_members - pod.member_count, 0) : 0;
+  const plans = pod?.farm_plans ?? [];
+  const usualFarm = pod?.usual_farm ?? null;
   const openInvites = pod?.invites.filter((i) => i.status === 'sent') ?? [];
   const pastInvites = pod?.invites.filter((i) => i.status !== 'sent') ?? [];
 
@@ -250,6 +277,33 @@ export default function PodDetailScreen() {
               </View>
             ) : null}
 
+            {pod.status === 'active' || plans.length > 0 ? (
+              <Section title="This week's pod farms" caption="Order from the same farm for the same time to share its delivery fee.">
+                {plans.map((plan) => (
+                  <PlanRow key={`${plan.farmer_id}:${plan.starts_at}`} plan={plan} onShop={() => openFarm(plan.farmer_id)} />
+                ))}
+                {plans.length === 0 && usualFarm ? (
+                  <View style={styles.planRow}>
+                    <View style={styles.flex1}>
+                      <Text style={styles.rowTitle}>{usualFarm.farm_name} · Usual farm</Text>
+                      <Text style={styles.rowText}>
+                        No orders yet for {pod.delivery_day}. When you order, the rest of your pod hears about it.
+                      </Text>
+                    </View>
+                    <Pressable style={styles.shopButton} onPress={() => openFarm(usualFarm.farmer_id)} accessibilityRole="button">
+                      <Text style={styles.shopButtonText}>Shop</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {plans.length === 0 && !usualFarm ? (
+                  <Text style={styles.body}>
+                    No orders yet. When a member orders from a farm, the rest of the pod hears about it and can order from the same
+                    farm.
+                  </Text>
+                ) : null}
+              </Section>
+            ) : null}
+
             <Section
               title="Drop point"
               actionLabel={
@@ -269,15 +323,29 @@ export default function PodDetailScreen() {
 
             <Section
               title="Farms delivering here"
-              caption="Each farm's fee is split evenly among the members who order. Your card is charged once, when that farm's orders close."
+              caption={`Members can order from any of these farms. A farm's fee is split evenly among the members who order from it for the same time, and nobody pays more than its regular delivery fee. Your card is charged once, when that farm's orders close.${
+                pod.is_host && pod.farms.length > 1 ? ' Make one your usual farm to show it first to everyone.' : ''
+              }`}
             >
               {pod.farms.length === 0 ? <Text style={styles.body}>No farm delivers here on {pod.delivery_day}s right now.</Text> : null}
               {pod.farms.map((farm) => (
-                <View key={farm.farmer_id} style={styles.row}>
-                  <Text style={styles.rowTitle}>{farm.farm_name}</Text>
-                  <Text style={styles.rowText}>
-                    ${farm.pod_delivery_fee.toFixed(2)} · ${farm.share.toFixed(2)} each if all {pod.member_count} members order
-                  </Text>
+                <View key={farm.farmer_id} style={styles.farmRow}>
+                  <Pressable style={styles.flex1} onPress={() => openFarm(farm.farmer_id)} accessibilityRole="link">
+                    <Text style={styles.rowTitle}>
+                      {farm.farm_name}
+                      {farm.is_usual ? ' · Usual farm' : ''}
+                    </Text>
+                    <Text style={styles.rowText}>
+                      {money(farm.pod_delivery_fee)} · {money(farm.share)} each if all {pod.member_count} members order
+                    </Text>
+                  </Pressable>
+                  {pod.is_host ? (
+                    <Pressable onPress={() => setUsualFarm(farm.is_usual ? null : farm.farmer_id)} disabled={busy} hitSlop={8}>
+                      <Text style={farm.is_usual ? styles.linkMuted : styles.link}>{farm.is_usual ? 'Remove usual' : 'Make usual'}</Text>
+                    </Pressable>
+                  ) : (
+                    <MaterialIcons name="chevron-right" size={20} color={colors.textMuted} />
+                  )}
                 </View>
               ))}
             </Section>
@@ -319,7 +387,10 @@ export default function PodDetailScreen() {
             </Section>
 
             {pod.is_host && !pod.needs_drop_point && pod.member_count < pod.size_cap ? (
-              <Section title="Invite a neighbor" caption={`Each invite is for one person within ${pod.radius_miles} miles of the drop point, and lasts 72 hours. You send it from your own phone.`}>
+              <Section
+                title="Invite a neighbor"
+                caption="Each invite is for one person and lasts 72 hours. You send it from your own phone. They collect at the drop point, wherever they live."
+              >
                 <TextField value={label} onChangeText={setLabel} placeholder="Who's it for? Just for you (optional)" maxLength={60} />
                 <Pressable style={[styles.primaryButton, styles.tight, busy && styles.disabled]} onPress={createInvite} disabled={busy}>
                   <MaterialIcons name="ios-share" size={18} color={colors.white} />
@@ -383,6 +454,32 @@ export default function PodDetailScreen() {
   );
 }
 
+// One farm and time members have ordered for: how many, and what it costs
+// each now and if you join. Counts only, never who.
+function PlanRow({ plan, onShop }: { plan: PodFarmPlan; onShop: () => void }) {
+  const price = plan.i_ordered
+    ? `You ordered · ${membersOrdered(plan.ordered)} · ${money(plan.share_now)} each now`
+    : `${membersOrdered(plan.ordered)} · ${money(plan.share_now)} each now${
+        plan.share_if_join !== null ? `, ${money(plan.share_if_join)} if you order` : ''
+      }`;
+  return (
+    <View style={styles.planRow}>
+      <View style={styles.flex1}>
+        <Text style={styles.rowTitle}>
+          {plan.farm_name}
+          {plan.is_usual ? ' · Usual farm' : ''}
+        </Text>
+        <Text style={styles.planWindow}>{plan.window_label}</Text>
+        <Text style={styles.rowText}>{price}</Text>
+        <Text style={styles.rowText}>Orders close {closesLabel(plan.closes_at)}</Text>
+      </View>
+      <Pressable style={styles.shopButton} onPress={onShop} accessibilityRole="button" accessibilityLabel={`Shop ${plan.farm_name}`}>
+        <Text style={styles.shopButtonText}>{plan.i_ordered ? 'Add more' : 'Shop'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function Banner({
   icon,
   text,
@@ -434,7 +531,26 @@ const styles = StyleSheet.create({
   approveText: { fontSize: 13.5, lineHeight: 19, color: colors.text, marginTop: 2 },
   body: { fontSize: 14.5, lineHeight: 20, color: colors.text },
   caption: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginTop: 3 },
-  row: { paddingVertical: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  farmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  planRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.tint,
+    borderRadius: radius.md,
+    padding: spacing.sm + 4,
+    marginBottom: spacing.sm,
+  },
+  planWindow: { fontSize: 13, fontWeight: '600', color: colors.primaryDark, marginTop: 1 },
+  shopButton: { backgroundColor: colors.primary, borderRadius: radius.pill, paddingVertical: 8, paddingHorizontal: 16 },
+  shopButtonText: { color: colors.white, fontSize: 13.5, fontWeight: '700' },
   rowTitle: { fontSize: 14.5, fontWeight: '700', color: colors.text },
   rowText: { fontSize: 12.5, color: colors.textMuted, marginTop: 1 },
   memberRow: {
@@ -463,6 +579,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   link: { fontSize: 13.5, fontWeight: '700', color: colors.primary },
+  linkMuted: { fontSize: 13.5, fontWeight: '700', color: colors.textMuted },
   linkDanger: { fontSize: 13.5, fontWeight: '700', color: colors.danger },
   primaryButton: {
     flexDirection: 'row',

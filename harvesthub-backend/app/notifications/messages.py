@@ -597,6 +597,33 @@ def pod_order_reminder(ctx: dict) -> Message:
     )
 
 
+def pod_farm_started(ctx: dict) -> Message:
+    """ctx: pod_id, pod_name, farmer_id, farm_name, window, cutoff, share_two, most.
+    The first order from a farm for a delivery time; a tap opens the farm."""
+    when = _when(ctx["cutoff"])
+    price = (
+        f" and delivery is {_money(ctx['share_two'])} each instead of {_money(ctx['most'])}"
+        if float(ctx["share_two"]) < float(ctx["most"])
+        else " and share one delivery"
+    )
+    return Message(
+        title=f"{ctx['pod_name']}: {ctx['farm_name']} is delivering",
+        body=f"A pod member ordered from {ctx['farm_name']} for {ctx['window']}. Order from them by {when}{price}.",
+        channels=(PUSH,),
+        url=f"/(customer)/farmer/{ctx['farmer_id']}",
+    )
+
+
+def pod_usual_farm(ctx: dict) -> Message:
+    """ctx: pod_id, pod_name, delivery_day, farmer_id, farm_name."""
+    return Message(
+        title=f"{ctx['pod_name']}: usual farm",
+        body=f"Your host picked {ctx['farm_name']} as the pod's usual farm. Members who order from the same farm for the same time share its delivery fee.",
+        channels=(PUSH,),
+        url=f"/(customer)/farmer/{ctx['farmer_id']}",
+    )
+
+
 def pod_charge_failed(ctx: dict) -> Message:
     """ctx: farm_name, order_id, amount."""
     return Message(
@@ -1279,6 +1306,8 @@ BUILDERS = {
     "pod_drop_moved": pod_drop_moved,
     "pod_order_scheduled": pod_order_scheduled,
     "pod_order_reminder": pod_order_reminder,
+    "pod_farm_started": pod_farm_started,
+    "pod_usual_farm": pod_usual_farm,
     "pod_charge_failed": pod_charge_failed,
     "pod_charge_cancelled": pod_charge_cancelled,
     "new_order": new_order,

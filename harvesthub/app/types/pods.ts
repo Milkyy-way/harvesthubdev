@@ -22,6 +22,7 @@ export interface PodFarm {
   pod_delivery_fee: number; // for the whole stop, split evenly across households
   share: number; // each household's share if every household orders
   savings: number; // that share against this farm's home delivery fee
+  is_usual?: boolean; // the pod's usual farm, listed first
 }
 
 export interface DropOptions {
@@ -56,6 +57,21 @@ export interface PodNextOrders {
   share_now: number;
 }
 
+// A farm and delivery time members have ordered for, still open: who to order
+// from to share a fee. Counts only, never who.
+export interface PodFarmPlan {
+  farmer_id: string;
+  farm_name: string;
+  window_label: string; // "Tue, Dec 15 · 4–7 PM"
+  starts_at: string;
+  closes_at: string; // the farm's cutoff
+  ordered: number; // households that have ordered
+  i_ordered: boolean;
+  share_now: number; // each household's share if orders closed now
+  share_if_join: number | null; // mine if I order too; null once I have
+  is_usual: boolean;
+}
+
 export interface PodSummary {
   id: string;
   name: string;
@@ -68,6 +84,8 @@ export interface PodSummary {
   needs_drop_point: boolean;
   needs_pass: boolean; // I can't order to it without Harvest Pass
   next_orders: PodNextOrders | null;
+  farm_plans?: PodFarmPlan[]; // every farm and time with orders waiting to close
+  usual_farm?: { farmer_id: string; farm_name: string } | null; // the host's pick
 }
 
 export interface Pod extends PodSummary {
@@ -77,7 +95,6 @@ export interface Pod extends PodSummary {
   access_notes: string | null; // the host only
   min_members: number;
   size_cap: number;
-  radius_miles: number;
   expires_at: string | null;
   grace_ends_at: string | null;
   reapprove_by: string | null;
@@ -97,7 +114,9 @@ export interface InvitePreview {
   pod_name: string;
   pod_status: PodStatus;
   delivery_day: string;
-  drop_line: string;
+  drop_line: string; // a host's home: no street until they've joined
+  drop_kind?: DropKind | null;
+  distance_text?: string | null; // "About 2 miles from your home"
   shelter_note: string | null;
   member_count: number;
   size_cap: number;
